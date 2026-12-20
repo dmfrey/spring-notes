@@ -6,6 +6,10 @@
 # on the 2nd boot; Jackson serialising NoteEvent records on the first note write). A boot-only
 # check passed before both production outages - see CLAUDE.md "GraalVM reflection gaps".
 #
+# It also fakes Ollama (embeddings + streaming chat) so the /chat path - Spring AI advisors, the
+# JDBC-backed conversation memory, the vector store - runs for real inside the image, and checks
+# on the 2nd boot that the 1st boot's conversation was remembered (memory survives a restart).
+#
 # Usage: smoke-test.sh <image | jar:/path/to/app.jar>
 # Requires: Postgres (db spring_notes, user postgres, trust auth i.e. no password) on :5432
 #           and RabbitMQ on :5672,
@@ -18,12 +22,13 @@ WORK="$(mktemp -d)"
 ISSUER_PORT=9099
 APP_PORT=8080
 ISSUER="http://127.0.0.1:${ISSUER_PORT}/issuer"
-APP_PID=""; ISSUER_PID=""; CID=""
+APP_PID=""; ISSUER_PID=""; OLLAMA_PID=""; CID=""
 
 cleanup() {
   [ -n "$CID" ] && "$ENGINE" rm -f "$CID" >/dev/null 2>&1 || true
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null || true
   [ -n "$ISSUER_PID" ] && kill "$ISSUER_PID" 2>/dev/null || true
+  [ -n "$OLLAMA_PID" ] && kill "$OLLAMA_PID" 2>/dev/null || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -61,6 +66,62 @@ http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
 ISSUER_PID=$!
 
+# --- a fake Ollama: deterministic 768-dim embeddings (the vector_store column is vector(768)) and a
+# streamed (NDJSON, chunked) chat reply. It records the last chat request so we can assert on the
+# conversation history the app sent.
+OLLAMA_PORT=11499
+python3 - "$WORK" "$OLLAMA_PORT" >"$WORK/fake-ollama.log" 2>&1 <<'PY' &
+import http.server, json, random, sys, time
+work, port = sys.argv[1], int(sys.argv[2])
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            raw = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    self.rfile.readline(); break
+                raw += self.rfile.read(size); self.rfile.readline()
+        else:
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        print("POST", self.path, raw[:300], file=sys.stderr, flush=True)
+        req = json.loads(raw or b"{}")
+        if self.path == "/api/embed":
+            inputs = req.get("input", [])
+            inputs = [inputs] if isinstance(inputs, str) else inputs
+            vecs = []
+            for t in inputs:
+                rnd = random.Random(t)
+                vecs.append([rnd.uniform(-1, 1) for _ in range(768)])
+            self._json({"model": req.get("model"), "embeddings": vecs, "total_duration": 1, "load_duration": 1, "prompt_eval_count": 1})
+        elif self.path == "/api/chat":
+            open(work + "/ollama-chat-last.json", "w").write(json.dumps(req))
+            self.send_response(200); self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+            def chunk(o):
+                b = (json.dumps(o) + "\n").encode()
+                self.wfile.write(b"%x\r\n" % len(b) + b + b"\r\n"); self.wfile.flush()
+            ts = "2026-01-01T00:00:00Z"
+            for word in ("smoke-reply ", "from ", "fake-ollama"):
+                chunk({"model": req.get("model"), "created_at": ts, "message": {"role": "assistant", "content": word}, "done": False})
+            chunk({"model": req.get("model"), "created_at": ts, "message": {"role": "assistant", "content": ""}, "done": True,
+                   "done_reason": "stop", "total_duration": 1, "load_duration": 1, "prompt_eval_count": 1, "prompt_eval_duration": 1,
+                   "eval_count": 3, "eval_duration": 1})
+            self.wfile.write(b"0\r\n\r\n"); self.wfile.flush()
+        else:
+            self._json({"error": "unsupported " + self.path}, 404)
+    def do_GET(self):
+        self._json({"models": []})
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+OLLAMA_PID=$!
+
 now=$(date +%s)
 HEADER="$(printf '{"alg":"RS256","typ":"JWT","kid":"smoke"}' | b64url)"
 PAYLOAD="$(printf '{"iss":"%s","sub":"smoke-test-user","iat":%s,"exp":%s}' "$ISSUER" "$now" "$((now + 3600))" | b64url)"
@@ -76,6 +137,7 @@ ENV_ARGS=(
   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI="$ISSUER"
   MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://127.0.0.1:1/v1/traces
   MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED=false
+  SPRING_AI_OLLAMA_BASE_URL=http://127.0.0.1:${OLLAMA_PORT}
 )
 
 start_app() {
@@ -94,7 +156,7 @@ stop_app() {
   else kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 }
 
-fail() { echo "::error::$*"; echo "----- app log (tail) -----"; tail -n 60 "$LOG" 2>/dev/null || true; exit 1; }
+fail() { echo "::error::$*"; echo "----- app log (tail) -----"; tail -n 60 "$LOG" 2>/dev/null || true; echo "----- fake-ollama log -----"; tail -n 20 "$WORK/fake-ollama.log" 2>/dev/null || true; exit 1; }
 
 for boot in 1 2; do
   echo "=== boot $boot ==="
@@ -126,6 +188,17 @@ for boot in 1 2; do
     || fail "GET /notes/${id}/events failed on boot ${boot}"
   grep -q 'NoteUpdated\|Updated' "$WORK/events.json" || fail "event history missing the update on boot ${boot}: $(cat "$WORK/events.json")"
 
+  # /chat: streamed reply via the fake Ollama; exercises the advisor + conversation memory.
+  question="smoke question from boot ${boot}"
+  code="$(curl -s -N -m 60 -o "$WORK/chat.out" -w '%{http_code}' -X POST "http://127.0.0.1:${APP_PORT}/chat" \
+    -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+    -d "{\"message\":\"${question}\"}")" || true
+  grep -q "smoke-reply" "$WORK/chat.out" || { echo "fake-ollama log:"; cat "$WORK/fake-ollama.log" 2>/dev/null | tail -5; stop_app; fail "POST /chat on boot ${boot} returned ${code} without the fake model output: $(head -c 400 "$WORK/chat.out")"; }
+  if [ "$boot" = "2" ]; then
+    # The history the app sent to the model must include boot 1's question: memory survived the restart.
+    grep -q "smoke question from boot 1" "$WORK/ollama-chat-last.json" || fail "boot 2 chat request did not carry boot 1's conversation history (memory lost across restart)"
+  fi
+
   code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "http://127.0.0.1:${APP_PORT}/notes/${id}" -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1')"
   [[ "$code" =~ ^2 ]] || fail "DELETE /notes/${id} returned ${code} on boot ${boot}"
 
@@ -134,6 +207,6 @@ for boot in 1 2; do
   if grep -E "UnsupportedFeatureError|Cannot reflectively|Record components not available|must be included in the reflection configuration|NoClassDefFoundError" "$LOG"; then
     fail "reflection/native-image error in boot ${boot} log (matched above)"
   fi
-  echo "boot ${boot}: create/update/history/delete OK, no reflection errors"
+  echo "boot ${boot}: create/update/history/chat/delete OK, no reflection errors"
 done
 echo "SMOKE TEST PASSED (2 boots on one database)"
