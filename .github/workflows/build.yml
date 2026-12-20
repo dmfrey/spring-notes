@@ -110,7 +110,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sonar-inputs
-          path: .
+          # upload-artifact strips the paths' common prefix (build/), so restore it here; with
+          # `path: .` the files landed in ./classes and ./reports and the scanner found neither.
+          path: build
 
       - name: SonarQube scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
