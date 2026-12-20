@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/chat/db.changelog-chat-002.yaml
   - include:
       file: db/changelog/chat/db.changelog-chat-003.yaml
+  - include:
+      file: db/changelog/chat/db.changelog-chat-004.yaml

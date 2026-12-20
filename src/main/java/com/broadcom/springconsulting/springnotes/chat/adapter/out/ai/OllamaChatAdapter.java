@@ -7,8 +7,10 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionAdvisors;
+import org.springframework.ai.session.compaction.TurnCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
@@ -32,22 +34,30 @@ class OllamaChatAdapter implements GenerateChatResponsePort {
             %s
             """;
 
+    // Conversation history is capped so a long-running chat can't grow the prompt without bound:
+    // once a session reaches COMPACT_AT_TURNS turns, the prompt is built from only the most recent
+    // KEEP_TURNS. Older events stay in the stored session (the log is append-only) - only the view
+    // sent to the model shrinks. (The previous ChatMemory setup capped at 20 messages = 10 turns.)
+    private static final int COMPACT_AT_TURNS = 20;
+    private static final int KEEP_TURNS = 10;
+
     private final ChatClient chatClient;
-    private final ChatMemory chatMemory;
+    private final SessionService sessionService;
     private final DistributionSummary conversationLengthSummary;
 
-    OllamaChatAdapter( ChatClient.Builder chatClientBuilder, ChatMemory chatMemory, MeterRegistry meterRegistry ) {
-        this.chatMemory = chatMemory;
+    OllamaChatAdapter( ChatClient.Builder chatClientBuilder, SessionService sessionService, MeterRegistry meterRegistry ) {
+        this.sessionService = sessionService;
 
-        // MessageChatMemoryAdvisor.Builder's default scheduler resolution doesn't survive
-        // native-image AOT bean instantiation - it throws "scheduler cannot be null" at
-        // startup (works fine on the JVM). Supplying one explicitly sidesteps that entirely.
-        var memoryAdvisor = MessageChatMemoryAdvisor.builder( chatMemory )
+        // Same native-image AOT hazard as the old MessageChatMemoryAdvisor: a builder that resolves
+        // its default scheduler during AOT bean instantiation can fail only in the native image
+        // ("scheduler cannot be null" - see CLAUDE.md). Supplying one explicitly sidesteps it.
+        var sessionAdvisors = SessionAdvisors.builder( sessionService )
                 .scheduler( Schedulers.boundedElastic() )
+                .compaction( new TurnCountTrigger( COMPACT_AT_TURNS ), WindowCompactionStrategy.builder().lastTurns( KEEP_TURNS ).build() )
                 .build();
 
         this.chatClient = chatClientBuilder
-                .defaultAdvisors( memoryAdvisor )
+                .defaultAdvisors( sessionAdvisors )
                 .build();
 
         this.conversationLengthSummary = DistributionSummary.builder( "chat.conversation.length" )
@@ -63,9 +73,10 @@ class OllamaChatAdapter implements GenerateChatResponsePort {
     public Flux<String> generate( String owner, String message, List<RetrievedNote> context ) {
         log.debug( "Generating chat response for owner {}", owner );
 
-        // A small extra read purely for the metric - MessageChatMemoryAdvisor makes an
-        // equivalent read internally to build the prompt, but doesn't expose the count itself.
-        conversationLengthSummary.record( chatMemory.get( owner ).size() );
+        // A small extra read purely for the metric - the session advisor makes an equivalent read
+        // internally to build the prompt, but doesn't expose the count itself. A first-ever chat has
+        // no session yet (the advisor creates it), which counts as zero messages.
+        conversationLengthSummary.record( messageCount( owner ) );
 
         var notesBlock = context.isEmpty()
                 ? "(none found)"
@@ -76,9 +87,13 @@ class OllamaChatAdapter implements GenerateChatResponsePort {
         return chatClient.prompt()
                 .system( SYSTEM_PROMPT_TEMPLATE.formatted( notesBlock ) )
                 .user( message )
-                .advisors( a -> a.param( ChatMemory.CONVERSATION_ID, owner ) )
+                .advisors( SessionAdvisors.session( owner ) )
                 .stream()
                 .content();
+    }
+
+    private int messageCount( String owner ) {
+        return sessionService.findById( owner ) == null ? 0 : sessionService.getActiveMessages( owner ).size();
     }
 
 }

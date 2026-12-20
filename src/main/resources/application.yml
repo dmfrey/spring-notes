@@ -40,6 +40,12 @@ spring:
         # embedding vector(768) column at migration time (db/changelog/chat/db.changelog-chat-002.yaml).
         # Changing it means a schema migration plus a full reindex of every note.
         model: nomic-embed-text
+    session:
+      repository:
+        jdbc:
+          # Liquibase owns the AI_SESSION* schema (db/changelog/chat/chat-004) - don't let the
+          # session repository apply its own bundled script on startup.
+          initialize-schema: never
     vectorstore:
       pgvector:
         # Liquibase owns the vector_store schema (db/changelog/chat/) - don't let
