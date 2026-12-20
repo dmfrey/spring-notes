@@ -34,6 +34,7 @@ ext {
 	// (The previous logback/netty/postgresql overrides pinned here for CVE-2026-13006,
 	// CVE-2026-59901, and CVE-2026-54291 were removed 2026-09-14: Spring Boot 4.1.1's BOM now
 	// manages logback 1.5.38, netty 4.2.17.Final, and postgresql 42.7.13 - all past those fixes.)
+	set('netty.version', '4.2.22.Final')        // CVE-2026-147429 (GHSA-6xv6-9mgg-mfvc): fixed in 4.2.20; mTLS bypass via shared OpenSSL ticket keys - not reachable here (no tcnative, client-side only), pinned to quiet the scan
 	set('tomcat.version', '11.0.25')            // CVE-2026-65905/65182/68525/65927: DIGEST replay, path-constraint & FORM auth bypass, rewrite valve off-by-one
 	set('rabbit-amqp-client.version', '5.35.0') // CVE-2026-69220/63337 (+ unbounded-recursion/OOM ValueReader findings): DoS and unsafe Class.forName in JSON-RPC
 	set('jackson-2-bom.version', '2.22.2')      // CVE-2026-68497: XML datatype deserializer (Duration/XMLGregorianCalendar) quadratic-time DoS
@@ -110,10 +111,12 @@ rewrite {
 }
 
 tasks.cyclonedxDirectBom {
-	// The `rewrite` configuration (OpenRewrite's own recipe engine, declared above) pulls in
-	// Jackson 2.x as a build-tool-only dependency - it's never shipped in the app or the native
-	// image. Left unscanned, Dependency-Track flags it as if it were a runtime component.
-	skipConfigs = [ 'rewrite' ]
+	// Allowlist the shipped classpath only. Skipping configs one by one kept leaking build/test-only
+	// dependencies into the SBOM, which Dependency-Track then flagged as if they were runtime
+	// components: `rewrite` (OpenRewrite's engine, Jackson 2.x - PRs #63/#66) and the test
+	// classpaths (Testcontainers -> commons-compress -> commons-codec, CVE-2026-119078). None of
+	// these ship in the app or the native image.
+	includeConfigs = [ 'runtimeClasspath' ]
 }
 
 dependencyManagement {
