@@ -63,6 +63,13 @@ jobs:
           --health-interval 10s
           --health-timeout 10s
           --health-retries 10
+      # Real embedding model, so note indexing (RabbitMQ listener + NoteIndexBackfillRunner on
+      # boot 2) runs its actual code path in the native image instead of failing on a refused
+      # connection. Only the embedding model is pulled; chat isn't exercised.
+      ollama:
+        image: ollama/ollama:latest
+        ports:
+          - 11434:11434
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -85,6 +92,12 @@ jobs:
           SPRING_DATASOURCE_USERNAME: postgres
           SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.dmfrey.com/application/o/spring-notes/
         run: ./gradlew bootBuildImage --no-build-cache --imageName=spring-notes:smoke
+
+      - name: Pull Ollama embedding model
+        run: |
+          for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 2; done
+          curl -sSf http://localhost:11434/api/pull -d '{"model":"nomic-embed-text","stream":false}'
+          echo
 
       - name: Start mock OIDC issuer
         run: |
@@ -180,7 +193,7 @@ jobs:
 
           # Reflection gaps show up as runtime errors, sometimes only inside an async listener
           # whose failure never reaches an HTTP response - so also fail on them in the logs.
-          if grep -E -n "Cannot reflectively|UnsupportedFeatureError|Record components not available|must be included in the reflection configuration|MissingReflectionRegistrationError" "$LOGS"; then
+          if grep -E -n "Application run failed|Cannot reflectively|UnsupportedFeatureError|Record components not available|must be included in the reflection configuration|MissingReflectionRegistrationError" "$LOGS"; then
             echo "::error::Native image logged a reflection/unsupported-feature error (see CLAUDE.md, GraalVM reflection gaps)"
             exit 1
           fi
