@@ -187,6 +187,15 @@ never becomes healthy and produces no log output, don't assume it's slow — ext
 to get a real stack trace**, since GraalVM's own SIGQUIT-triggered thread dump support did not
 produce visible output in this environment.
 
+(Update 2026-12: chat memory moved from the deprecated `ChatMemory`/`MessageChatMemoryAdvisor` to
+Spring AI 2.1 session memory — `SessionAdvisors` + `spring-ai-starter-model-session-jdbc`, tables
+`AI_SESSION*` created by Liquibase `chat-004`, conversation id still the owner's JWT subject.
+`SessionAdvisors.Builder` also takes an explicit `.scheduler(Schedulers.boundedElastic())` for the
+same AOT reason. History is capped by a `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)`
+compaction. The old `SPRING_AI_CHAT_MEMORY` table is intentionally left in place for rollback; drop it
+in a later changeset. `.github/scripts/smoke-test.sh` runs a real `/chat` round-trip against a fake
+Ollama and checks memory survives a restart — that is what verifies this path in the native image.)
+
 **When testing a Liquibase reflection fix, you must restart the app at least twice against the
 same already-migrated database** — testing only a fresh/first boot will not catch this class of
 bug:

@@ -19,6 +19,10 @@ spring:
       # embedding model here would fail on every insert with a dimension mismatch.
       embedding:
         model: nomic-embed-text
+    session:
+      repository:
+        jdbc:
+          initialize-schema: never
     vectorstore:
       pgvector:
         initialize-schema: false

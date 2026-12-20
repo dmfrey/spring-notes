@@ -57,7 +57,7 @@ dependencies {
 	// AI dependencies - chat feature (see plan at /home/dmfrey/.claude/plans/nested-discovering-nova.md)
 	implementation 'org.springframework.ai:spring-ai-starter-model-ollama'
 	implementation 'org.springframework.ai:spring-ai-starter-vector-store-pgvector'
-	implementation 'org.springframework.ai:spring-ai-starter-model-chat-memory-repository-jdbc'
+	implementation 'org.springframework.ai:spring-ai-starter-model-session-jdbc'
 
 	// Developer Tools
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
