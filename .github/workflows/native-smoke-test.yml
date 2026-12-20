@@ -44,7 +44,9 @@ jobs:
         env:
           POSTGRES_DB: spring_notes
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          # Throwaway service container: trust auth instead of a literal password, so the
+          # secret scanner has nothing to flag.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -81,7 +83,6 @@ jobs:
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/spring_notes
           SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: postgres
           SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.dmfrey.com/application/o/spring-notes/
         run: ./gradlew bootBuildImage --no-build-cache --imageName=spring-notes:smoke
 
@@ -109,7 +110,6 @@ jobs:
             docker run -d --name spring-notes --network host \
               -e SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/spring_notes \
               -e SPRING_DATASOURCE_USERNAME=postgres \
-              -e SPRING_DATASOURCE_PASSWORD=postgres \
               -e SPRING_RABBITMQ_HOST=localhost \
               -e SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=http://localhost:9000 \
               -e MANAGEMENT_TRACING_EXPORT_ENABLED=false \
