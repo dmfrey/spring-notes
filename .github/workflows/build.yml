@@ -133,13 +133,15 @@ jobs:
     # so a real database is required during the native image build.
     # The JWT issuer URI must also be set so Spring Boot's JwtDecoder
     # auto-configuration is included in the AOT-compiled native image.
+    # The CI database is throwaway and only reachable from this runner, so it uses trust auth:
+    # no password exists to commit (a committed or derived one is flagged by GitGuardian).
     services:
       postgres:
         image: pgvector/pgvector:pg18
         env:
           POSTGRES_DB: spring_notes
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -179,7 +181,6 @@ jobs:
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/spring_notes
           SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: postgres
           SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.dmfrey.com/application/o/spring-notes/
         run: |
           ./gradlew bootBuildImage \
@@ -230,7 +231,7 @@ jobs:
         env:
           POSTGRES_DB: spring_notes
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -282,7 +283,6 @@ jobs:
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/spring_notes
           SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: postgres
           SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.dmfrey.com/application/o/spring-notes/
         run: ./gradlew bootBuildImage --no-build-cache --imageName=spring-notes:smoke
 
