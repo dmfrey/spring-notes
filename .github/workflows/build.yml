@@ -12,6 +12,7 @@ on:
       - 'gradlew'
       - 'gradlew.bat'
       - '.github/workflows/**'
+      - '.github/scripts/**'
   # No path filter here (unlike push, above): test and sbom-submit are required status
   # checks on main, so they must run - and report a result - on every PR, including ones
   # that only touch frontend/** or docs. A path-filtered pull_request trigger left PRs like
@@ -146,6 +147,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      rabbitmq:
+        image: rabbitmq:4
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -180,6 +190,12 @@ jobs:
             -PregistryUsername=${{ github.actor }} \
             -PregistryPassword=${{ secrets.GITHUB_TOKEN }}
 
+      # Gate :latest on a real smoke test of the image we just built: boot it twice against the
+      # same database and exercise note create/update/delete. See .github/scripts/smoke-test.sh
+      # and CLAUDE.md ("GraalVM reflection gaps") for why a boot-only check is not enough.
+      - name: Smoke-test native image
+        run: .github/scripts/smoke-test.sh ghcr.io/${{ github.repository }}:${{ github.sha }}
+
       - name: Tag image
         env:
           EXTRA_TAG: ${{ github.event.inputs.image_tag }}
@@ -195,6 +211,84 @@ jobs:
             docker tag ${IMAGE}:${{ github.sha }} ${IMAGE}:${EXTRA_TAG}
             docker push ${IMAGE}:${EXTRA_TAG}
           fi
+
+  native-image-smoke:
+    # Builds the native image WITHOUT publishing and smoke-tests it, so native-only breakage
+    # (reflection gaps, buildpack/builder changes, AOT defaults) shows up on the PR instead of
+    # after merge. Only same-repo PRs touching build/runtime inputs (or a manual dispatch) pay
+    # for the ~10 min native build; every other PR finishes this job immediately.
+    runs-on: ubuntu-latest
+    needs: test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: spring_notes
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      rabbitmq:
+        image: rabbitmq:4
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether the native image is affected
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] || \
+             git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(src/main/|build\.gradle$|settings\.gradle$|gradle/|\.github/scripts/smoke-test\.sh$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No native-image-relevant changes; skipping."
+          fi
+
+      - name: Set up JDK 25
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        if: steps.scope.outputs.run == 'true'
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+
+      - name: Build native image (local, not published)
+        if: steps.scope.outputs.run == 'true'
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/spring_notes
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: postgres
+          SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://auth.dmfrey.com/application/o/spring-notes/
+        run: ./gradlew bootBuildImage --no-build-cache --imageName=spring-notes:smoke
+
+      - name: Smoke-test native image
+        if: steps.scope.outputs.run == 'true'
+        run: .github/scripts/smoke-test.sh spring-notes:smoke
 
   sbom-submit:
     # Dependency-Track is only reachable at a cluster-internal DNS name

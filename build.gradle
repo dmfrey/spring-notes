@@ -3,7 +3,7 @@ import org.springframework.boot.gradle.tasks.aot.ProcessAot
 plugins {
 	id 'java'
 	id 'jacoco'
-	id 'org.springframework.boot' version '4.1.1'
+	id 'org.springframework.boot' version '4.2.1'
 	id 'io.spring.dependency-management' version '1.1.7'
 	id 'org.graalvm.buildtools.native' version '1.1.12'
 	id 'org.cyclonedx.bom' version '3.4.1'
@@ -25,19 +25,11 @@ repositories {
 
 ext {
 	set('datasourceMicrometerVersion', "2.3.0")
-	set('springAiVersion', "2.0.1")
+	set('springAiVersion', "2.1.1")
 
-	// Security overrides for Critical/High findings from Dependency-Track's 2026-09-14 SBOM scan -
-	// bump past Spring Boot 4.1.1's managed versions ahead of its next patch release. Remove each
-	// once spring-boot-dependencies picks up a fixed version on its own.
-	//
-	// (The previous logback/netty/postgresql overrides pinned here for CVE-2026-13006,
-	// CVE-2026-59901, and CVE-2026-54291 were removed 2026-09-14: Spring Boot 4.1.1's BOM now
-	// manages logback 1.5.38, netty 4.2.17.Final, and postgresql 42.7.13 - all past those fixes.)
-	set('tomcat.version', '11.0.25')            // CVE-2026-65905/65182/68525/65927: DIGEST replay, path-constraint & FORM auth bypass, rewrite valve off-by-one
-	set('rabbit-amqp-client.version', '5.35.0') // CVE-2026-69220/63337 (+ unbounded-recursion/OOM ValueReader findings): DoS and unsafe Class.forName in JSON-RPC
-	set('jackson-2-bom.version', '2.22.2')      // CVE-2026-68497: XML datatype deserializer (Duration/XMLGregorianCalendar) quadratic-time DoS
-	set('jackson-bom.version', '3.2.2')         // CVE-2026-68497/68498: same XML datatype DoS, plus jackson-core uncontrolled resource consumption
+	// No manual CVE version overrides: Spring Boot 4.2.1's BOM manages netty 4.2.22, tomcat 11.0.30,
+	// jackson 3.1.9 and amqp-client 5.37.1, all past the fixes the old pins (4.1.x era) were for.
+	// Re-add a pin here only when a scan flags something the BOM hasn't caught up with yet.
 }
 
 dependencies {
@@ -46,7 +38,7 @@ dependencies {
 
 	// Spring Boot dependencies
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
-	implementation 'org.springframework.boot:spring-boot-starter-amqp'
+	implementation 'org.springframework.boot:spring-boot-starter-rabbitmq'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jdbc'
 	implementation 'org.springframework.boot:spring-boot-starter-liquibase'
 	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
@@ -75,7 +67,7 @@ dependencies {
 
 	// Test dependencies
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
-	testImplementation 'org.springframework.boot:spring-boot-starter-amqp-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-rabbitmq-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-data-jdbc-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-liquibase-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
@@ -110,10 +102,12 @@ rewrite {
 }
 
 tasks.cyclonedxDirectBom {
-	// The `rewrite` configuration (OpenRewrite's own recipe engine, declared above) pulls in
-	// Jackson 2.x as a build-tool-only dependency - it's never shipped in the app or the native
-	// image. Left unscanned, Dependency-Track flags it as if it were a runtime component.
-	skipConfigs = [ 'rewrite' ]
+	// Allowlist the shipped classpath only. Skipping configs one by one kept leaking build/test-only
+	// dependencies into the SBOM, which Dependency-Track then flagged as if they were runtime
+	// components: `rewrite` (OpenRewrite's engine, Jackson 2.x - PRs #63/#66) and the test
+	// classpaths (Testcontainers -> commons-compress -> commons-codec, CVE-2026-119078). None of
+	// these ship in the app or the native image.
+	includeConfigs = [ 'runtimeClasspath' ]
 }
 
 dependencyManagement {
@@ -124,6 +118,10 @@ dependencyManagement {
 }
 
 bootBuildImage {
+	// Spring Boot 4.2 + Paketo's Spring Cloud Bindings: the buildpack auto-adds the bindings jar,
+	// which fails at startup (EnvironmentPostProcessor moved packages in 4.2). Remove once
+	// Spring Cloud Bindings / the Paketo Spring Boot buildpack support 4.2.
+	environment = [ 'BP_SPRING_CLOUD_BINDINGS_DISABLED': 'true' ]
 	docker {
 		// Rootless Podman has no /var/run/docker.sock, so the plugin must bind the
 		// DOCKER_HOST socket it resolves into the lifecycle containers instead of
