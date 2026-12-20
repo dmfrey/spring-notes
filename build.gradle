@@ -118,6 +118,10 @@ dependencyManagement {
 }
 
 bootBuildImage {
+	// Spring Boot 4.2 + Paketo's Spring Cloud Bindings: the buildpack auto-adds the bindings jar,
+	// which fails at startup (EnvironmentPostProcessor moved packages in 4.2). Remove once
+	// Spring Cloud Bindings / the Paketo Spring Boot buildpack support 4.2.
+	environment = [ 'BP_SPRING_CLOUD_BINDINGS_DISABLED': 'true' ]
 	docker {
 		// Rootless Podman has no /var/run/docker.sock, so the plugin must bind the
 		// DOCKER_HOST socket it resolves into the lifecycle containers instead of
