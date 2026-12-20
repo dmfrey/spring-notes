@@ -7,7 +7,8 @@
 # check passed before both production outages - see CLAUDE.md "GraalVM reflection gaps".
 #
 # Usage: smoke-test.sh <image | jar:/path/to/app.jar>
-# Requires: Postgres (spring_notes/postgres/postgres) on :5432 and RabbitMQ on :5672,
+# Requires: Postgres (db spring_notes, user postgres, trust auth i.e. no password) on :5432
+#           and RabbitMQ on :5672,
 #           docker or podman, openssl, python3, curl.
 set -euo pipefail
 
@@ -71,7 +72,6 @@ for i in $(seq 1 20); do curl -sf "${ISSUER}/.well-known/openid-configuration" >
 ENV_ARGS=(
   SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/spring_notes
   SPRING_DATASOURCE_USERNAME=postgres
-  SPRING_DATASOURCE_PASSWORD=postgres
   SPRING_RABBITMQ_HOST=127.0.0.1
   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI="$ISSUER"
   MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://127.0.0.1:1/v1/traces
