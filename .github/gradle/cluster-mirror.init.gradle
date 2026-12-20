@@ -3,6 +3,8 @@
 // GitHub-hosted runners or laptops, so the build scripts themselves keep mavenCentral().
 //
 // Usage: MAVEN_MIRROR_URL=http://... ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle <tasks>
+// The Reposilite `maven` repository is private: MAVEN_MIRROR_USERNAME / MAVEN_MIRROR_PASSWORD are a
+// Reposilite access token's name and secret (read access to /maven is enough).
 // The public repositories stay as a fallback for anything the mirror doesn't have.
 
 def mirrorUrl = System.getenv('MAVEN_MIRROR_URL')
@@ -11,11 +13,24 @@ if (!mirrorUrl) {
     return
 }
 
+def mirrorUser = System.getenv('MAVEN_MIRROR_USERNAME')
+def mirrorPassword = System.getenv('MAVEN_MIRROR_PASSWORD')
+if (!(mirrorUser && mirrorPassword)) {
+    // Gradle fails the build on a 401 instead of falling through to the next repository, so an
+    // unauthenticated private mirror would break sbom-submit (a required check). Skip it instead.
+    logger.warn('cluster-mirror.init.gradle: MAVEN_MIRROR_USERNAME/PASSWORD not set; using the public repositories only')
+    return
+}
+
 def addMirror = { repos ->
     repos.maven {
         name = 'clusterMirror'
         url = mirrorUrl
         allowInsecureProtocol = mirrorUrl.startsWith('http:') // in-cluster Service DNS, plain HTTP
+        credentials {
+            username = mirrorUser
+            password = mirrorPassword
+        }
     }
 }
 

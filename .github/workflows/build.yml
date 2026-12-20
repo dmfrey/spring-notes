@@ -338,6 +338,8 @@ jobs:
       - name: Run dependency-check
         env:
           MAVEN_MIRROR_URL: ${{ vars.MAVEN_MIRROR_URL }}
+          MAVEN_MIRROR_USERNAME: ${{ secrets.MAVEN_MIRROR_USERNAME }}
+          MAVEN_MIRROR_PASSWORD: ${{ secrets.MAVEN_MIRROR_PASSWORD }}
           NVD_DATAFEED_URL: ${{ vars.NVD_DATAFEED_URL }}
         run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle dependencyCheckAnalyze
 
@@ -395,6 +397,8 @@ jobs:
       - name: Generate SBOM
         env:
           MAVEN_MIRROR_URL: ${{ vars.MAVEN_MIRROR_URL }}
+          MAVEN_MIRROR_USERNAME: ${{ secrets.MAVEN_MIRROR_USERNAME }}
+          MAVEN_MIRROR_PASSWORD: ${{ secrets.MAVEN_MIRROR_PASSWORD }}
         run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle cyclonedxBom
 
       - name: Upload SBOM to Dependency-Track
