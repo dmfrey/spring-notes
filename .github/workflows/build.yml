@@ -239,8 +239,14 @@ jobs:
             echo
             echo "| Severity | Vulnerability | Component |"
             echo "|---|---|---|"
-            jq -r '.[] | [.vulnerability.severity, .vulnerability.vulnId, (.components[0].name + "@" + (.components[0].version // "?"))] | "| \(.[0]) | \(.[1]) | \(.[2]) |"' findings.json | sort
+            jq -r '.[] | [.vulnerability.severity, .vulnerability.vulnId, ((.component.group // "") + ":" + .component.name + "@" + (.component.version // "?"))] | "| \(.[0]) | \(.[1]) | \(.[2]) |"' findings.json | sort
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # Also print CRITICAL/HIGH findings to the job log: the step summary and the
+          # dependency-track-scan artifact aren't readable from every environment (e.g. via
+          # the REST API alone), while the job log is.
+          jq -r '.[] | select(.vulnerability.severity == "CRITICAL" or .vulnerability.severity == "HIGH")
+            | "\(.vulnerability.severity)\t\(.vulnerability.vulnId)\t\(.vulnerability.source // "?")\t\(.component.group // ""):\(.component.name)@\(.component.version // "?")"' findings.json | sort
 
           CRITICAL=$(jq '[.[] | select(.vulnerability.severity == "CRITICAL")] | length' findings.json)
           HIGH=$(jq '[.[] | select(.vulnerability.severity == "HIGH")] | length' findings.json)
