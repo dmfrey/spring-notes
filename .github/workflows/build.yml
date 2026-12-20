@@ -63,6 +63,17 @@ jobs:
           name: java-coverage-report
           path: build/reports/jacoco/test/html/
 
+      # Hand compiled classes + the JaCoCo XML to the sonarqube job, which runs on a different
+      # (in-cluster) runner and so can't reuse this workspace.
+      - name: Upload coverage inputs for SonarQube
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: sonar-inputs
+          path: |
+            build/classes/java/main/
+            build/reports/jacoco/test/jacocoTestReport.xml
+          if-no-files-found: error
+
       - name: Java coverage summary
         uses: madrapps/jacoco-report@e51ce1f46f7f8b5331593f935e59cbaf44b84920 # v1.8.0
         if: always()
@@ -79,6 +90,36 @@ jobs:
           name: Java Tests
           path: build/test-results/test/*.xml
           reporter: java-junit
+
+  sonarqube:
+    # SonarQube is hosted in the cluster, so (like sbom-submit) this runs on the self-hosted
+    # in-cluster runner. Main/tags only: that runner must never execute PR/fork workflow code
+    # for a job that holds SONAR_TOKEN, and Community Edition has no PR analysis anyway.
+    runs-on: spring-notes-runner
+    needs: test
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # shallow clones degrade SonarQube's blame/new-code analysis
+
+      - name: Download compiled classes and coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sonar-inputs
+          path: .
+
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.java.binaries=build/classes/java/main
+            -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml
 
   build-native-image:
     runs-on: ubuntu-latest
