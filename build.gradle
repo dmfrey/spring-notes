@@ -8,6 +8,7 @@ plugins {
 	id 'org.graalvm.buildtools.native' version '1.1.12'
 	id 'org.cyclonedx.bom' version '3.4.1'
 	id 'org.openrewrite.rewrite' version '7.39.0'
+	id 'org.owasp.dependencycheck' version '13.1.0'
 }
 
 group = 'com.broadcom.springconsulting'
@@ -108,6 +109,33 @@ tasks.cyclonedxDirectBom {
 	// classpaths (Testcontainers -> commons-compress -> commons-codec, CVE-2026-119078). None of
 	// these ship in the app or the native image.
 	includeConfigs = [ 'runtimeClasspath' ]
+}
+
+dependencyCheck {
+	// Same scope as the SBOM (cyclonedxDirectBom, above): only what ships.
+	scanConfigurations = [ 'runtimeClasspath' ]
+	formats = [ 'HTML', 'JSON', 'SARIF' ]
+
+	// Report-only for now: NVD CPE matching produces false positives that need suppressing before
+	// this can gate. Pass -PdependencyCheckFailOnCvss=9 (or similar) to fail the build.
+	failBuildOnCVSS = (findProperty('dependencyCheckFailOnCvss') ?: '11').toFloat()
+
+	nvd {
+		// CI points this at the in-cluster NVD mirror (Open-Vulnerability-Project / vulnz feed).
+		// Unset locally, the plugin falls back to the public NVD API (set NVD_API_KEY to avoid its
+		// very slow unauthenticated rate limit).
+		datafeedUrl = findProperty('nvdDatafeedUrl') ?: System.getenv('NVD_DATAFEED_URL')
+		apiKey = System.getenv('NVD_API_KEY')
+	}
+
+	analyzers {
+		// OSS Index now requires an account; the NVD data is the point of this scan.
+		ossIndex { enabled = false }
+		// The frontend is not part of the Gradle build, so the JS analyzers only cost a download.
+		retirejs { enabled = false }
+		nodeAudit { enabled = false }
+		nodePackage { enabled = false }
+	}
 }
 
 dependencyManagement {
