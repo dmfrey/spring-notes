@@ -359,10 +359,15 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          REPORT=build/reports/dependency-check-report.json
-          [ -f "$REPORT" ] || { echo "No report produced."; exit 0; }
+          # The plugin writes to build/reports/dependency-check/ (Gradle's reporting dir + "dependency-check").
+          REPORT=build/reports/dependency-check/dependency-check-report.json
+          [ -f "$REPORT" ] || { echo "::warning::No dependency-check report at ${REPORT}."; exit 0; }
+          DEPS=$(jq '.dependencies | length' "$REPORT")
+          VULNS=$(jq '[.dependencies[].vulnerabilities // [] | length] | add // 0' "$REPORT")
           {
             echo "## OWASP dependency-check findings"
+            echo
+            echo "Scanned ${DEPS} dependencies, ${VULNS} vulnerabilities."
             echo
             echo "| Severity | Vulnerability | Dependency |"
             echo "|---|---|---|"
@@ -374,7 +379,7 @@ jobs:
         if: always()
         with:
           name: dependency-check-report
-          path: build/reports/dependency-check-report.*
+          path: build/reports/dependency-check/
           if-no-files-found: warn
 
   sbom-submit:
