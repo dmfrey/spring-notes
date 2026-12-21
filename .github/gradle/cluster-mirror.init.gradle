@@ -1,0 +1,48 @@
+// Puts the in-cluster Maven mirror (Reposilite) in front of the public repositories.
+// Only for jobs on the self-hosted in-cluster runner: the mirror is not reachable from
+// GitHub-hosted runners or laptops, so the build scripts themselves keep mavenCentral().
+//
+// Usage: MAVEN_MIRROR_URL=http://... ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle <tasks>
+// The Reposilite `maven` repository is private: MAVEN_MIRROR_USERNAME / MAVEN_MIRROR_PASSWORD are a
+// Reposilite access token's name and secret (read access to /maven is enough).
+// The public repositories stay as a fallback for anything the mirror doesn't have.
+
+def mirrorUrl = System.getenv('MAVEN_MIRROR_URL')
+if (!mirrorUrl) {
+    logger.warn('cluster-mirror.init.gradle: MAVEN_MIRROR_URL is not set; using the public repositories only')
+    return
+}
+
+def mirrorUser = System.getenv('MAVEN_MIRROR_USERNAME')
+def mirrorPassword = System.getenv('MAVEN_MIRROR_PASSWORD')
+if (!(mirrorUser && mirrorPassword)) {
+    // Gradle fails the build on a 401 instead of falling through to the next repository, so an
+    // unauthenticated private mirror would break sbom-submit (a required check). Skip it instead.
+    logger.warn('cluster-mirror.init.gradle: MAVEN_MIRROR_USERNAME/PASSWORD not set; using the public repositories only')
+    return
+}
+
+def addMirror = { repos ->
+    repos.maven {
+        name = 'clusterMirror'
+        url = mirrorUrl
+        allowInsecureProtocol = mirrorUrl.startsWith('http:') // in-cluster Service DNS, plain HTTP
+        credentials {
+            username = mirrorUser
+            password = mirrorPassword
+        }
+    }
+}
+
+beforeSettings { settings ->
+    // Declaring pluginManagement repositories replaces the implicit Plugin Portal, so add it back after the mirror.
+    settings.pluginManagement.repositories { repos ->
+        addMirror(repos)
+        repos.gradlePluginPortal()
+    }
+}
+
+allprojects { project ->
+    // Runs before build.gradle is evaluated, so the mirror lands ahead of its mavenCentral().
+    addMirror(project.repositories)
+}
