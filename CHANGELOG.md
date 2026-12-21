@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.2.0](https://github.com/dmfrey/spring-notes/compare/v4.1.0...v4.2.0) (2026-12-21)
+
+
+### Features
+
+* **chat:** migrate conversation memory to Spring AI session memory ([2e23787](https://github.com/dmfrey/spring-notes/commit/2e237873038bd554d0e0f30c425920fe8a7e8c2e))
+* **chat:** migrate conversation memory to Spring AI session memory ([062e871](https://github.com/dmfrey/spring-notes/commit/062e871af5bf223591550c10439862e228eeff4c))
+
 ## [4.1.0](https://github.com/dmfrey/spring-notes/compare/v4.0.0...v4.1.0) (2026-09-15)
 
 
