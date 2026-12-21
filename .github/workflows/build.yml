@@ -366,6 +366,9 @@ jobs:
           [ -f "$REPORT" ] || { echo "::warning::No dependency-check report at ${REPORT}."; exit 0; }
           DEPS=$(jq '.dependencies | length' "$REPORT")
           VULNS=$(jq '[.dependencies[].vulnerabilities // [] | length] | add // 0' "$REPORT")
+          # Also in the log (step summaries aren't readable through the API), so a run can be checked
+          # for an empty scan: 0 vulnerabilities only means something if DEPS is non-trivial.
+          echo "dependency-check: scanned ${DEPS} dependencies, ${VULNS} vulnerabilities"
           {
             echo "## OWASP dependency-check findings"
             echo
