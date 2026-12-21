@@ -2,7 +2,9 @@ package com.broadcom.springconsulting.springnotes.configuration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.modulith.events.AbandonPolicy;
 import org.springframework.modulith.events.FailedEventPublications;
 import org.springframework.modulith.events.ResubmissionOptions;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -32,6 +34,19 @@ public class EventPublicationConfiguration {
      * RabbitMQ consumer it replaced got from redelivery. Listeners must therefore be idempotent.
      * One minute of minimum age keeps a retry from racing the first attempt.
      */
+    // Gives up on a publication after this many failed deliveries instead of retrying every minute
+    // forever (a note that can never be indexed would otherwise log an error per minute for good).
+    // Abandoned publications stay in event_publication with status ABANDONED for inspection; purge
+    // them through AbandonedEventPublications once understood.
+    static final int MAX_DELIVERY_ATTEMPTS = 10;
+
+    @Bean
+    AbandonPolicy abandonAfterRepeatedFailures() {
+        return publication -> publication.getCompletionAttempts() >= MAX_DELIVERY_ATTEMPTS
+                ? AbandonPolicy.Decision.ABANDON
+                : AbandonPolicy.Decision.DEFAULT;
+    }
+
     @Component
     static class FailedPublicationResubmitter {
 

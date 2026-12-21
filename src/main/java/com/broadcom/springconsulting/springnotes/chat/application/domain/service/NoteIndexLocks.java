@@ -14,6 +14,8 @@ import java.util.concurrent.locks.ReentrantLock;
 // embedding call and overwrite the entry with what it read earlier. Re-reading current state does
 // not prevent that on its own - the read and the write have to be one critical section. With the
 // lock, whichever handler runs last also read last, so the entry converges on the newest state.
+// For that the write must have committed before the lock is released, which is why the listener
+// runs without a transaction (see NoteIndexEventListener): each index write is its own commit.
 //
 // Striped rather than one lock per note id: no map to clean up, and two unrelated notes only
 // contend when their ids happen to hash alike. In-process only - like the rest of this

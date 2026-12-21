@@ -119,10 +119,6 @@ class NotesModuleEventsTest {
 
     }
 
-    // The projection is written by a listener that runs after the commit; a consumer that
-    // re-reads the note on receiving NoteUpdated is relying on it having already run, so this
-    // reads back inside the same "after commit" moment a consumer would (see the @Order on
-    // NoteProjectionListener).
     @Test
     void theReadApiPagesThroughNotesOfEveryOwner() {
 

@@ -20,6 +20,10 @@ spring:
     events:
       # The registry (event_publication, Liquibase platform-001) is the durable hand-off between
       # modules: a row per event per @ApplicationModuleListener, completed when the listener returns.
+      # Restricted to that annotation on purpose: left unset, the registry also records every plain
+      # @TransactionalEventListener - here notes' own NoteProjectionListener - which would then be
+      # retried (replaying a stale projection write) and serialised (a type with no native hints).
+      registry-trigger-annotation: org.springframework.modulith.events.ApplicationModuleListener
       # Completed rows carry no information worth keeping (the note_events store is the history),
       # so delete them rather than let the table grow without bound.
       completion-mode: delete

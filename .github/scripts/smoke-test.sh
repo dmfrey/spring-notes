@@ -219,7 +219,9 @@ for boot in 1 2; do
     -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
     -d "{\"message\":\"${question}\"}")" || true
   grep -q "smoke-reply" "$WORK/chat.out" || { echo "fake-ollama log:"; cat "$WORK/fake-ollama.log" 2>/dev/null | tail -5; stop_app; fail "POST /chat on boot ${boot} returned ${code} without the fake model output: $(head -c 400 "$WORK/chat.out")"; }
-  grep -q "$marker" "$WORK/ollama-chat-last.json" || fail "the indexed note was not retrieved into the chat prompt on boot ${boot}"
+  # The embedding request is logged just before the vector_store row commits, so poll for retrieval too.
+  retrieved() { chat_once "smoke question from boot ${boot} retrieval check" && grep -q "$marker" "$WORK/ollama-chat-last.json"; }
+  wait_for "the indexed note to be retrieved into the chat prompt" retrieved
   if [ "$boot" = "2" ]; then
     # The history the app sent to the model must include boot 1's question: memory survived the restart.
     grep -q "smoke question from boot 1" "$WORK/ollama-chat-last.json" || fail "boot 2 chat request did not carry boot 1's conversation history (memory lost across restart)"

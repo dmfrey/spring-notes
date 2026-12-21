@@ -9,6 +9,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteUpdated;
 import com.github.f4b6a3.uuid.UuidCreator;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,10 +17,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 
 import java.time.Instant;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -40,6 +46,22 @@ class NoteIndexEventListenerTest {
     @BeforeEach
     void setUp() {
         listener = new NoteIndexEventListener( syncNoteIndexUseCase, removeNoteIndexUseCase );
+    }
+
+    // The registry only tracks @ApplicationModuleListener (registry-trigger-annotation), and the
+    // per-note lock only protects the index if each write commits before the lock is released, so
+    // the listener must run with NO transaction. Resolved the way Spring itself resolves it, since a
+    // direct @Transactional and the REQUIRES_NEW meta-annotation of @ApplicationModuleListener
+    // could otherwise silently merge the wrong way round.
+    @Test
+    void on_isAnApplicationModuleListenerThatRunsWithoutATransaction() throws Exception {
+
+        var method = NoteIndexEventListener.class.getDeclaredMethod( "on", NoteEvent.class );
+
+        assertThat( AnnotatedElementUtils.hasAnnotation( method, ApplicationModuleListener.class ) ).isTrue();
+        assertThat( new AnnotationTransactionAttributeSource( false ).getTransactionAttribute( method, NoteIndexEventListener.class ).getPropagationBehavior() )
+                .isEqualTo( TransactionDefinition.PROPAGATION_NOT_SUPPORTED );
+
     }
 
     @Test

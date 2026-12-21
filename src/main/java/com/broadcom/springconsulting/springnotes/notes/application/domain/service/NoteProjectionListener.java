@@ -4,8 +4,6 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteProjectionPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -24,16 +22,15 @@ class NoteProjectionListener {
         this.updateNoteProjectionPort = updateNoteProjectionPort;
     }
 
-    // Ordered ahead of every other after-commit listener on purpose. Other modules (chat) are told
-    // about a NoteUpdated in the same commit, asynchronously, and respond by re-reading the note
-    // through notes' api - which reads this projection. After-commit callbacks run in @Order
-    // sequence on the committing thread, so with this first the projection is written before the
-    // other module's listener is even handed to its executor; without it the two race, and chat
-    // can index the note's previous title and content. If this projection ever moves to a
-    // different thread or to a later phase, NoteUpdated must stop being published to other
-    // modules until it has run.
-    @Order( Ordered.HIGHEST_PRECEDENCE )
-    @TransactionalEventListener( phase = TransactionPhase.AFTER_COMMIT )
+    // BEFORE_COMMIT, not AFTER_COMMIT: the projection is written inside the transaction that
+    // appended the event, so it commits atomically with it - as the create, delete and checklist
+    // paths already do. That matters beyond tidiness: other modules (chat) are told about a
+    // NoteUpdated right after this commit, asynchronously, and respond by re-reading the note
+    // through notes' api, i.e. this projection. An after-commit write would still be inside the
+    // finishing transaction on its connection and not yet visible to that other thread, so chat
+    // could index the note's previous title and content. (The trade-off: a failing projection
+    // write now rolls the update back instead of leaving the event store ahead of the read model.)
+    @TransactionalEventListener( phase = TransactionPhase.BEFORE_COMMIT )
     void onNoteEventPublished( NoteEventPublished published ) {
         if ( published.event() instanceof NoteUpdated updated ) {
             log.debug( "Updating projection for note {}", updated.noteId() );

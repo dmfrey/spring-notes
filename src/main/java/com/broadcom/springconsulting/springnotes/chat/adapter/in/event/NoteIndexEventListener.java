@@ -13,12 +13,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 // Chat's end of the notes -> chat seam. The notes module publishes every NoteEvent in-process
 // from its event store, inside the transaction that wrote it; Spring Modulith records that
 // publication durably in event_publication and delivers it here only after the commit, on its own
-// thread and transaction (@ApplicationModuleListener = @Async + @Transactional(REQUIRES_NEW) +
-// @TransactionalEventListener). A failure leaves the publication incomplete, to be resubmitted by
+// thread (@ApplicationModuleListener = @Async + @Transactional + @TransactionalEventListener).
+// A failure leaves the publication incomplete, to be resubmitted by
 // EventPublicationConfiguration - at-least-once, like the RabbitMQ consumer this replaced.
 //
 // Events are treated as notifications, not as data: nothing here reads a payload except the id.
@@ -40,6 +42,14 @@ class NoteIndexEventListener {
 
     // One method for the whole sealed NoteEvent family on purpose: the exhaustive switch makes a
     // new event type a compile error here instead of a silently un-indexed change.
+    //
+    // NOT_SUPPORTED overrides the REQUIRES_NEW that @ApplicationModuleListener brings. The use
+    // cases serialise each note's read-then-write with NoteIndexLocks, and that only works if the
+    // write has *committed* when the lock is released - inside a transaction opened here, it would
+    // commit after the lock was gone and a concurrent delete could miss the uncommitted row. It also
+    // keeps a database connection from being held while waiting for a lock or for the embedding
+    // model. The index write is a single idempotent upsert, so it needs no transaction of its own.
+    @Transactional( propagation = Propagation.NOT_SUPPORTED )
     @ApplicationModuleListener
     void on( NoteEvent event ) {
         log.debug( "Handling {} for note {}", event.getClass().getSimpleName(), event.noteId() );
