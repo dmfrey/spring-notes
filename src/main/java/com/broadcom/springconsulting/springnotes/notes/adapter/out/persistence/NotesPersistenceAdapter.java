@@ -2,9 +2,11 @@ package com.broadcom.springconsulting.springnotes.notes.adapter.out.persistence;
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteDetails;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteSlice;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.DeleteNotePort;
+import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteDetailsPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesMissingEventsPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.SaveNotePort;
@@ -24,6 +26,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 // items (notes.items, JSONB) is handled via hand-rolled NamedParameterJdbcTemplate rather than
@@ -34,7 +37,7 @@ import java.util.UUID;
 // subclass) would mean taking over Spring Boot's entire JDBC autoconfiguration bean graph just
 // for one column.
 @Repository
-class NotesPersistenceAdapter implements LoadNotesPort, SaveNotePort, DeleteNotePort, UpdateNoteProjectionPort, UpdateNoteItemsProjectionPort, LoadNotesMissingEventsPort {
+class NotesPersistenceAdapter implements LoadNotesPort, SaveNotePort, DeleteNotePort, UpdateNoteProjectionPort, UpdateNoteItemsProjectionPort, LoadNotesMissingEventsPort, LoadNoteDetailsPort {
 
     private static final Logger log = LoggerFactory.getLogger( NotesPersistenceAdapter.class );
 
@@ -121,6 +124,33 @@ class NotesPersistenceAdapter implements LoadNotesPort, SaveNotePort, DeleteNote
 
         return entities.stream()
                 .map( e -> new NoteSnapshot( e.id(), e.owner(), e.title(), e.content(), e.type(), itemsByNoteId.getOrDefault( e.id(), List.of() ), e.createdDate() ) )
+                .toList();
+    }
+
+    @Override
+    public Optional<NoteDetails> loadById( UUID id ) {
+        log.debug( "Loading details for note {}", id );
+
+        return notesRepository.findById( id )
+                .map( entity -> toDetails( List.of( entity ) ).getFirst() );
+    }
+
+    @Override
+    public List<NoteDetails> loadAll( UUID after, int limit ) {
+        log.debug( "Loading all note details after {} with limit {}", after, limit );
+
+        var entities = after == null
+                ? notesRepository.findAllFirst( limit )
+                : notesRepository.findAllAfter( after, limit );
+
+        return toDetails( entities );
+    }
+
+    private List<NoteDetails> toDetails( List<NoteEntity> entities ) {
+        var itemsByNoteId = loadItems( entities.stream().map( NoteEntity::id ).toList() );
+
+        return entities.stream()
+                .map( e -> new NoteDetails( e.id(), e.owner(), e.title(), e.content(), e.type(), itemsByNoteId.getOrDefault( e.id(), List.of() ) ) )
                 .toList();
     }
 

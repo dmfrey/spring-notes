@@ -7,6 +7,7 @@ Spring Boot 4.0.5 application targeting Kubernetes deployment via FluxCD HelmRel
 - **Java 25** (toolchain) — temporarily on 25; upgrade to 26 when `native-image-svm 26` is available in the Paketo BellSoft Liberica buildpack ([track here](https://github.com/paketo-buildpacks/bellsoft-liberica/releases))
 - **Spring Boot 4.0.5** with GraalVM native image (`org.graalvm.buildtools.native`)
 - **Spring Data JDBC** + **Liquibase** (PostgreSQL)
+- **Spring Modulith 2.2** — application modules (`notes`, `chat`, `configuration`), verified module boundaries, and the event publication registry that carries events between them
 - **Spring MVC** (webmvc)
 - **Observability**: OpenTelemetry, Micrometer tracing (Brave bridge), Prometheus, datasource-micrometer
 - **Testcontainers**: PostgreSQL + Grafana LGTM stack
@@ -33,6 +34,10 @@ sudo apt install podman-compose
 ```bash
 ./gradlew test
 ```
+
+`./gradlew test` runs `processTestAot` first, which starts the Testcontainers beans - so without a working container runtime even the container-free tests (unit tests, `ArchitectureTest`, `ModularityTests`, `ModuleDataOwnershipTest`) won't start. To run just those:
+`./gradlew test -x processTestAot -x compileAotTestJava -x processAotTestResources -x aotTestClasses --tests '*architecture*'`
+(delete `build/generated/aotTestSources` first if a previous AOT run left stale generated sources behind).
 
 Testcontainers is configured with Ryuk disabled (`src/test/resources/testcontainers.properties`) for compatibility with rootless Podman.
 
@@ -98,7 +103,7 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 
 **Input Adapters** (`adapter/in/`):
 - Thin — delegate all work to input port interfaces; contain no business logic
-- Current type: `endpoint` (REST via Spring MVC)
+- Current types: `endpoint` (REST via Spring MVC) and, in chat, `event` (reacting to another module's published events - see "Modules and the seams between them")
 
 **Output Adapters** (`adapter/out/`):
 - Implement output port interfaces; encapsulate the output technology
@@ -111,6 +116,42 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 
 **Root Configuration** (`com.broadcom.springconsulting.spring_notes.configuration/`):
 - Cross-cutting concerns only (security, observability config, etc.)
+
+### Modules and the seams between them (Spring Modulith)
+
+The hexagon above describes the inside of one feature. **Between** features the rules are Spring Modulith's: every direct sub-package of the root package is an *application module* - `notes`, `chat`, and the cross-cutting `configuration`. By default only a module's base package is visible to other modules; this codebase keeps the hexagon's packages (`adapter`, `application.port`, `application.domain`) as module internals and publishes a deliberate surface through **named interfaces**:
+
+| Module | Depends on | Publishes |
+|---|---|---|
+| `notes` | nothing (`allowedDependencies = {}`) | `events` - the `NoteEvent` family (`NoteCreated`, `NoteUpdated`, `NoteDeleted`, `ChecklistUpdated`); `api` - `LoadNoteDetailsUseCase`, `LoadAllNoteDetailsUseCase`, `NoteDetails` |
+| `chat` | `notes :: events`, `notes :: api` | nothing |
+| `configuration` | nothing | nothing (cross-cutting plumbing, e.g. `EventPublicationConfiguration`) |
+
+Each module's `package-info.java` carries the `@ApplicationModule` declaration and a Javadoc describing its surface - read those before changing a boundary. `ModularityTests` runs `ApplicationModules.verify()` (cycles, undeclared dependencies, use of unpublished types), pins the module graph, and writes the generated component diagram and per-module canvases to `build/spring-modulith-docs/`.
+
+**How modules talk**
+
+- **Events (write side).** `NoteEventStoreAdapter.append()` publishes every appended `NoteEvent` in-process, inside the transaction that wrote it. Consumers use `@ApplicationModuleListener` (async, own transaction, after commit). Spring Modulith's event publication registry (`event_publication`, Liquibase `platform-001`) records each delivery durably; a failed one is resubmitted by `EventPublicationConfiguration` and publications interrupted by a restart are redelivered at startup (`spring.modulith.events.*` in `application.yml`). Delivery is therefore **at-least-once, asynchronous and not ordered** - listeners must be idempotent and must not assume event order.
+- **Read API (read side).** A consumer that needs a note's state calls notes' `api` use cases - never its tables. `ModuleDataOwnershipTest` is a tripwire for SQL that names another module's tables, because neither Modulith nor ArchUnit can see SQL. Chat's `adapter.out.notes.NotesModuleAdapter` is the anti-corruption layer: the only place chat's read side touches a notes type, translating `NoteDetails` into chat's own `NoteSource`.
+- **Events as notifications.** Chat's listener uses an event only for the note id and then re-reads the note (`SyncNoteIndexUseCase`), so late, duplicate or reordered events converge on the current state. Two things make that safe and must be kept: `NoteIndexLocks` serialises each note's read-then-write (without it a slow earlier handler overwrites a newer index entry - found by the native smoke test), and `NoteProjectionListener` is `@Order(HIGHEST_PRECEDENCE)` so notes' read projection is written before any other module is handed a `NoteUpdated`.
+- **RabbitMQ is no longer the notes->chat path.** Notes still writes `note_events` and the outbox poller still publishes to the `notes.events` exchange for consumers outside this application, but chat no longer declares a queue or listens to it. **Operational: delete the orphaned `chat.note-index` queue (and its binding) on the broker after deploying this change** - it is durable and still bound to `notes.events`, so it would otherwise accumulate every note event forever.
+
+**Which test enforces what**
+
+| Rule | Enforced by |
+|---|---|
+| Inside a module: domain/ports never depend on adapters; adapters don't depend on each other; naming and visibility conventions | `ArchitectureTest` (ArchUnit) |
+| Between modules: no cycles, only declared dependencies, only published types | `ModularityTests` (`verify()` + pinned graph) |
+| Within chat, only `adapter.in.event` and `adapter.out.notes` may name a notes type | `ArchitectureTest` |
+| No SQL against another module's tables | `ModuleDataOwnershipTest` |
+| A module's events/api contract, from the producer's side | `NotesModuleEventsTest` (`@ApplicationModuleTest`) |
+| Delivery, failure and resubmission, from the consumer's side | `ChatModuleEventsTest` (`@ApplicationModuleTest`) |
+| The whole seam through the full context and Ollama | `NotesToChatEventFlowIntegrationTest` |
+| The same seam in the native image | `.github/scripts/smoke-test.sh` |
+
+ArchUnit package patterns must be anchored on the full root package (`com.broadcom.springconsulting.springnotes.notes..`), not `..notes..`: chat has a package literally named `adapter.out.notes`.
+
+**Adding a cross-module interaction**: if module A needs something from B, first ask whether it is an *event* (B tells the world something happened - publish it, add it to B's `events` interface) or a *query* (A asks B for state - add a use case to B's `api`). Declare it in A's `allowedDependencies`, never reach into B's internals or tables, and keep the translation to A's own types in an adapter.
 
 ### Adding a New Feature
 
@@ -126,7 +167,7 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 
 ## Database Migrations
 
-Liquibase changelogs live in `src/main/resources/db/changelog/`. The master changelog is `db.changelog-master.yaml`. Add new changesets as separate files and include them from the master.
+Liquibase changelogs live in `src/main/resources/db/changelog/`. The master changelog is `db.changelog-master.yaml`. Add new changesets as separate files and include them from the master. Per-feature changesets live in `notes/` and `chat/`; `platform/` holds schema that belongs to no single module (currently Spring Modulith's `event_publication` registry table, which mirrors the script bundled in `spring-modulith-events-jdbc` - re-diff on every Modulith upgrade).
 
 ## Build
 
@@ -195,6 +236,8 @@ same AOT reason. History is capped by a `TurnCountTrigger(20)` + `WindowCompacti
 compaction. The old `SPRING_AI_CHAT_MEMORY` table is intentionally left in place for rollback; drop it
 in a later changeset. `.github/scripts/smoke-test.sh` runs a real `/chat` round-trip against a fake
 Ollama and checks memory survives a restart — that is what verifies this path in the native image.)
+
+(Update 2026-12, Modulith: notes -> chat events are Spring Modulith publications now, serialised to `event_publication` by Jackson and delivered on another thread - the same "works on the JVM, can fail only in the native image, only on first use" shape as the incidents above. `NoteEventRuntimeHints` already registers the four event records, which covers the registry's (de)serialisation; `.github/scripts/smoke-test.sh` proves it by creating, updating and deleting a note and checking the change reaches chat's index and the chat prompt. A new `NoteEvent` subtype needs a hint *and* a case in `NoteIndexEventListener`'s switch - the sealed switch makes forgetting the second a compile error.)
 
 **When testing a Liquibase reflection fix, you must restart the app at least twice against the
 same already-migrated database** — testing only a fresh/first boot will not catch this class of

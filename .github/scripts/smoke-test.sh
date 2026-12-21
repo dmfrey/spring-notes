@@ -10,6 +10,12 @@
 # JDBC-backed conversation memory, the vector store - runs for real inside the image, and checks
 # on the 2nd boot that the 1st boot's conversation was remembered (memory survives a restart).
 #
+# And it checks the in-process notes -> chat seam (Spring Modulith's event publication registry
+# plus @ApplicationModuleListener): a note's updated content must reach the embedding model, show
+# up in what /chat retrieves, and disappear from it after the note is deleted - all through the
+# running binary, since the registry serialises events with Jackson and runs listeners on another
+# thread, exactly the kind of path a native image can get wrong without failing to boot.
+#
 # Usage: smoke-test.sh <image | jar:/path/to/app.jar>
 # Requires: Postgres (db spring_notes, user postgres, trust auth i.e. no password) on :5432
 #           and RabbitMQ on :5672,
@@ -158,6 +164,20 @@ stop_app() {
 
 fail() { echo "::error::$*"; echo "----- app log (tail) -----"; tail -n 60 "$LOG" 2>/dev/null || true; echo "----- fake-ollama log -----"; tail -n 20 "$WORK/fake-ollama.log" 2>/dev/null || true; exit 1; }
 
+# Polls (up to 30s) until the given command succeeds; the notes -> chat index update is asynchronous.
+wait_for() {
+  local what="$1"; shift
+  for _ in $(seq 1 60); do if "$@"; then return 0; fi; sleep 0.5; done
+  fail "timed out waiting for: ${what}"
+}
+
+chat_once() {  # $1 = message; leaves the model's view of the request in ollama-chat-last.json
+  curl -s -N -m 60 -o "$WORK/chat.out" -X POST "http://127.0.0.1:${APP_PORT}/chat" \
+    -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+    -d "{\"message\":\"$1\"}" || true
+  grep -q "smoke-reply" "$WORK/chat.out"
+}
+
 for boot in 1 2; do
   echo "=== boot $boot ==="
   start_app "$boot"
@@ -179,14 +199,19 @@ for boot in 1 2; do
   [ "$code" = "201" ] || { cat "$WORK/create.json" 2>/dev/null; fail "POST /notes returned ${code} on boot ${boot} (expected 201)"; }
 
   id="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$WORK/create.json")"
+  marker="indexed-marker-${boot}-$(date +%s%N)"
   code="$(curl -s -o "$WORK/update.json" -w '%{http_code}' -X PUT "http://127.0.0.1:${APP_PORT}/notes/${id}" \
     -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' \
-    -d "{\"title\":\"${title}-updated\",\"content\":\"updated\"}")"
+    -d "{\"title\":\"${title}-updated\",\"content\":\"${marker}\"}")"
   [[ "$code" =~ ^2 ]] || { cat "$WORK/update.json" 2>/dev/null; fail "PUT /notes/${id} returned ${code} on boot ${boot}"; }
 
   curl -sf "http://127.0.0.1:${APP_PORT}/notes/${id}/events" -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' >"$WORK/events.json" \
     || fail "GET /notes/${id}/events failed on boot ${boot}"
   grep -q 'NoteUpdated\|Updated' "$WORK/events.json" || fail "event history missing the update on boot ${boot}: $(cat "$WORK/events.json")"
+
+  # notes -> chat: the update's NEW content (not the create's) must be what gets embedded.
+  embedded() { grep -q "$marker" "$WORK/fake-ollama.log"; }
+  wait_for "updated note content to reach the embedding model (notes -> chat event flow)" embedded
 
   # /chat: streamed reply via the fake Ollama; exercises the advisor + conversation memory.
   question="smoke question from boot ${boot}"
@@ -194,6 +219,7 @@ for boot in 1 2; do
     -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
     -d "{\"message\":\"${question}\"}")" || true
   grep -q "smoke-reply" "$WORK/chat.out" || { echo "fake-ollama log:"; cat "$WORK/fake-ollama.log" 2>/dev/null | tail -5; stop_app; fail "POST /chat on boot ${boot} returned ${code} without the fake model output: $(head -c 400 "$WORK/chat.out")"; }
+  grep -q "$marker" "$WORK/ollama-chat-last.json" || fail "the indexed note was not retrieved into the chat prompt on boot ${boot}"
   if [ "$boot" = "2" ]; then
     # The history the app sent to the model must include boot 1's question: memory survived the restart.
     grep -q "smoke question from boot 1" "$WORK/ollama-chat-last.json" || fail "boot 2 chat request did not carry boot 1's conversation history (memory lost across restart)"
@@ -201,6 +227,12 @@ for boot in 1 2; do
 
   code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "http://127.0.0.1:${APP_PORT}/notes/${id}" -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1')"
   [[ "$code" =~ ^2 ]] || fail "DELETE /notes/${id} returned ${code} on boot ${boot}"
+
+  # notes -> chat: the deleted note must leave the index, i.e. stop being retrieved into the prompt.
+  # (Polling with chat requests; every message keeps the "smoke question from boot N" prefix so the
+  # memory check above still matches whatever the history compaction keeps.)
+  not_retrieved() { chat_once "smoke question from boot ${boot} after delete" && ! grep -q "$marker" "$WORK/ollama-chat-last.json"; }
+  wait_for "the deleted note to leave the chat index (notes -> chat event flow)" not_retrieved
 
   sleep 3  # let async Rabbit publish/listen paths run, they are where serialisation happens
   stop_app

@@ -8,6 +8,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.out.Mark
 import com.github.f4b6a3.uuid.UuidCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -28,10 +29,12 @@ class NoteEventStoreAdapter implements AppendNoteEventPort, LoadNoteEventsPort, 
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
-    NoteEventStoreAdapter( NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper ) {
+    NoteEventStoreAdapter( NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper, ApplicationEventPublisher eventPublisher ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -55,6 +58,15 @@ class NoteEventStoreAdapter implements AppendNoteEventPort, LoadNoteEventsPort, 
                         (SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM note_events WHERE aggregate_id = :aggregateId),
                         :occurredAt)
                 """, params );
+
+        // The notes module's in-process seam: every NoteEvent flows through append(), so this is
+        // the one place the events named interface is fed. Published inside the caller's
+        // transaction (every service that appends is @Transactional), which is what lets Spring
+        // Modulith's event publication registry record it atomically with the event-store row;
+        // @ApplicationModuleListener consumers in other modules run only after that commit. This
+        // is independent of the note_events outbox below, which still feeds the RabbitMQ exchange
+        // for consumers outside this application.
+        eventPublisher.publishEvent( event );
     }
 
     @Override

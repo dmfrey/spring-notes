@@ -6,6 +6,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteUpdated;
 import com.broadcom.springconsulting.springnotes.notes.configuration.NotesConfiguration;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -14,8 +15,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
@@ -27,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJdbcTest
 @AutoConfigureTestDatabase( replace = AutoConfigureTestDatabase.Replace.NONE )
 @Import( { NotesConfiguration.class, DataTestcontainersConfiguration.class } )
+@RecordApplicationEvents
 class NoteEventStoreAdapterTest {
 
     static final String OWNER = "user-sub-1";
@@ -35,11 +40,17 @@ class NoteEventStoreAdapterTest {
     @Autowired
     DataSource dataSource;
 
+    @Autowired
+    ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    ApplicationEvents applicationEvents;
+
     NoteEventStoreAdapter adapter;
 
     @BeforeEach
     void setUp() {
-        adapter = new NoteEventStoreAdapter( new NamedParameterJdbcTemplate( dataSource ), JsonMapper.builder().build() );
+        adapter = new NoteEventStoreAdapter( new NamedParameterJdbcTemplate( dataSource ), JsonMapper.builder().build(), eventPublisher );
     }
 
     @Test
@@ -62,6 +73,20 @@ class NoteEventStoreAdapterTest {
         var events = adapter.loadEvents( id, OWNER );
 
         assertThat( events ).containsExactly( event );
+
+    }
+
+    @Test
+    void append_publishesTheEventInProcessForOtherModules() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+        var created = new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() );
+        var updated = new NoteUpdated( id, "New Title", "New content", Instant.now() );
+
+        adapter.append( created, OWNER );
+        adapter.append( updated, OWNER );
+
+        assertThat( applicationEvents.stream( NoteEvent.class ) ).containsExactly( created, updated );
 
     }
 

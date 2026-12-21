@@ -1,22 +1,27 @@
 package com.broadcom.springconsulting.springnotes.chat;
 
 import com.broadcom.springconsulting.springnotes.TestcontainersConfiguration;
+import com.broadcom.springconsulting.springnotes.chat.application.port.in.SyncNoteIndexUseCase;
+import com.broadcom.springconsulting.springnotes.chat.application.port.in.SyncNoteIndexUseCase.SyncNoteIndexCommand;
 import com.broadcom.springconsulting.springnotes.chat.application.port.out.IndexNotePort;
-import com.broadcom.springconsulting.springnotes.chat.application.port.out.LoadNotesMissingIndexPort;
 import com.broadcom.springconsulting.springnotes.chat.application.port.out.RemoveNoteIndexPort;
 import com.broadcom.springconsulting.springnotes.chat.application.port.out.RetrieveRelevantNotesPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.List;
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 // Full application context (real Testcontainers Ollama, generating real embeddings) rather than
 // a narrow slice - PgVectorStore's autoconfiguration needs a real EmbeddingModel bean, and the
@@ -42,7 +47,10 @@ class ChatIndexingAndRetrievalIntegrationTest {
     RetrieveRelevantNotesPort retrieveRelevantNotesPort;
 
     @Autowired
-    LoadNotesMissingIndexPort loadNotesMissingIndexPort;
+    SyncNoteIndexUseCase syncNoteIndexUseCase;
+
+    @Autowired
+    List<ApplicationRunner> applicationRunners;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -82,21 +90,26 @@ class ChatIndexingAndRetrievalIntegrationTest {
     }
 
     @Test
-    void reindex_recoversOwnerFromExistingRowAndUpdatesContent() {
+    void sync_forAnEditedNote_replacesTheIndexedContentFromTheNotesModule() {
 
         var noteId = UuidCreator.getTimeOrderedEpoch();
         indexNotePort.index( noteId, OWNER, "Original Title", "Original content" );
 
-        indexNotePort.reindex( noteId, "Updated Title", "Updated content" );
+        jdbcTemplate.update(
+                "INSERT INTO notes (id, title, content, owner) VALUES (?, ?, ?, ?)",
+                noteId, "Updated Title", "Updated content", OWNER );
+
+        syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( noteId ) );
 
         var results = retrieveRelevantNotesPort.retrieve( OWNER, "Updated content", 5 );
 
         assertThat( results ).anyMatch( note -> note.title().equals( "Updated Title" ) );
+        assertThat( results ).noneMatch( note -> note.title().equals( "Original Title" ) );
 
     }
 
     @Test
-    void reindexFromSource_forListNote_indexesRenderedItemsAsContent() {
+    void sync_forListNote_indexesRenderedItemsAsContent() {
 
         var noteId = UuidCreator.getTimeOrderedEpoch();
         indexNotePort.index( noteId, OWNER, "Original Title", "Original content" );
@@ -105,7 +118,7 @@ class ChatIndexingAndRetrievalIntegrationTest {
                 "INSERT INTO notes (id, title, content, owner, type, items) VALUES (?, ?, ?, ?, ?, ?::jsonb)",
                 noteId, "Groceries", null, OWNER, "LIST", "[{\"id\":\"" + UuidCreator.getTimeOrderedEpoch() + "\",\"text\":\"Milk\",\"checked\":false}]" );
 
-        indexNotePort.reindexFromSource( noteId );
+        syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( noteId ) );
 
         var results = retrieveRelevantNotesPort.retrieve( OWNER, "Milk", 5 );
 
@@ -114,11 +127,16 @@ class ChatIndexingAndRetrievalIntegrationTest {
     }
 
     @Test
-    void reindexFromSource_whenNoteNoLongerExists_doesNotThrow() {
+    void sync_whenTheNoteNoLongerExists_dropsTheStaleIndexEntry() {
 
         var noteId = UuidCreator.getTimeOrderedEpoch();
+        indexNotePort.index( noteId, OWNER, "Title", "Content" );
 
-        assertThat( catchThrowable( () -> indexNotePort.reindexFromSource( noteId ) ) ).isNull();
+        syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( noteId ) );
+
+        var count = jdbcTemplate.queryForObject( "SELECT COUNT(*) FROM vector_store WHERE id = ?", Integer.class, noteId );
+
+        assertThat( count ).isZero();
 
     }
 
@@ -137,7 +155,7 @@ class ChatIndexingAndRetrievalIntegrationTest {
     }
 
     @Test
-    void loadNotesMissingIndex_onlyReturnsNotesWithoutAVectorStoreRow() {
+    void backfill_indexesNotesThatHaveNoVectorStoreRowYet() throws Exception {
 
         var indexedId = UuidCreator.getTimeOrderedEpoch();
         var unindexedId = UuidCreator.getTimeOrderedEpoch();
@@ -150,9 +168,15 @@ class ChatIndexingAndRetrievalIntegrationTest {
                 unindexedId, "Not Indexed", "Content", OWNER );
         indexNotePort.index( indexedId, OWNER, "Indexed", "Content" );
 
-        var missing = loadNotesMissingIndexPort.loadNotesMissingIndex();
+        var backfill = applicationRunners.stream()
+                .filter( runner -> runner.getClass().getSimpleName().equals( "NoteIndexBackfillRunner" ) )
+                .findFirst()
+                .orElseThrow();
+        backfill.run( new DefaultApplicationArguments() );
 
-        assertThat( missing ).extracting( LoadNotesMissingIndexPort.NoteToIndex::id ).containsExactly( unindexedId );
+        var ids = jdbcTemplate.queryForList( "SELECT id FROM vector_store", UUID.class );
+
+        assertThat( ids ).containsExactlyInAnyOrder( indexedId, unindexedId );
 
     }
 

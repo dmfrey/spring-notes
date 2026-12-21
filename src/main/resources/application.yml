@@ -16,6 +16,18 @@ spring:
       # generation; 60s is a local/default ceiling, not a production guarantee - see the
       # gitops write-up for the matching Envoy timeout action item.
       request-timeout: 60000
+  modulith:
+    events:
+      # The registry (event_publication, Liquibase platform-001) is the durable hand-off between
+      # modules: a row per event per @ApplicationModuleListener, completed when the listener returns.
+      # Completed rows carry no information worth keeping (the note_events store is the history),
+      # so delete them rather than let the table grow without bound.
+      completion-mode: delete
+      # Publications interrupted by a crash or restart mid-flight are redelivered at startup.
+      # Single-replica assumption, same as NoteEventOutboxPoller: with several replicas one pod's
+      # restart could re-run events another pod is still processing - harmless here (indexing is
+      # idempotent) but wasteful.
+      republish-outstanding-events-on-restart: true
   ai:
     ollama:
       chat:

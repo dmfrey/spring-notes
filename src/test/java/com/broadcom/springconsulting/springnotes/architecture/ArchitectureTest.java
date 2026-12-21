@@ -97,22 +97,30 @@ class ArchitectureTest {
                     .should().notBePublic()
                     .because( "adapters are Spring-managed implementation details wired in via their port interface - nothing references the adapter class by name" );
 
-    @ArchTest
-    static final ArchRule notes_must_not_depend_on_chat =
-            noClasses().that().resideInAPackage( "..notes.." )
-                    .should().dependOnClassesThat().resideInAPackage( "..chat.." )
-                    .because( "notes must stay unaware chat exists - chat reacts to notes' published events over RabbitMQ, not the reverse" );
+    // The rules that used to live here about notes/chat/configuration not depending on each other
+    // ("notes must stay unaware chat exists", "root configuration must not depend on a feature")
+    // now belong to Spring Modulith: ModularityTests verifies the module graph, including
+    // notes -> nothing, configuration -> nothing and chat -> notes' two named interfaces only.
+    // What is left here is the part Modulith cannot see - the hexagon *inside* a module, and
+    // which layer of chat is allowed to know about the notes module at all.
+
+    // Anchored on the full root package, not "..notes..": chat's anti-corruption adapter lives in a
+    // package that is itself called "notes" (chat.adapter.out.notes), which a bare "..notes.."
+    // pattern would mistake for the notes module.
+    private static final String NOTES_MODULE = "com.broadcom.springconsulting.springnotes.notes..";
+    private static final String CHAT_MODULE = "com.broadcom.springconsulting.springnotes.chat..";
 
     @ArchTest
-    static final ArchRule chat_domain_must_not_depend_on_notes =
-            noClasses().that().resideInAPackage( "..chat.application.." )
-                    .should().dependOnClassesThat().resideInAPackage( "..notes.." )
-                    .because( "chat's coupling to notes is confined to its adapter/configuration layers (consuming notes' published events and exchange name) - chat's domain and ports stay feature-agnostic" );
+    static final ArchRule chat_touches_notes_only_through_its_event_listener_and_anti_corruption_adapter =
+            noClasses().that().resideInAPackage( CHAT_MODULE )
+                    .and().resideOutsideOfPackages( "..chat.adapter.in.event..", "..chat.adapter.out.notes.." )
+                    .should().dependOnClassesThat().resideInAPackage( NOTES_MODULE )
+                    .because( "chat's domain, ports, configuration and other adapters are notes-agnostic: the event listener translates notes' events into chat commands, and the anti-corruption adapter translates notes' read api into chat's own types - nothing else in chat may name a notes type" );
 
     @ArchTest
-    static final ArchRule root_configuration_must_not_depend_on_a_specific_feature =
-            noClasses().that().resideInAPackage( "com.broadcom.springconsulting.springnotes.configuration" )
-                    .should().dependOnClassesThat().resideInAnyPackage( "..notes..", "..chat.." )
-                    .because( "root configuration is cross-cutting only (security, observability, ...) - feature-scoped wiring belongs in each feature's own configuration package" );
+    static final ArchRule notes_does_not_know_chat_exists =
+            noClasses().that().resideInAPackage( NOTES_MODULE )
+                    .should().dependOnClassesThat().resideInAPackage( CHAT_MODULE )
+                    .because( "belt and braces with ModularityTests: notes publishes events and a read api for anyone, it never names its consumers" );
 
 }

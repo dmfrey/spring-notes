@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: platform-001-create-event-publication
+      author: dmfrey
+      comment: >-
+        Spring Modulith's event publication registry (the durable record behind
+        @ApplicationModuleListener: a row per event per listener, completed when the listener
+        returns). Mirrors schemas/v2/schema-postgresql.sql bundled with
+        org.springframework.modulith:spring-modulith-events-jdbc:2.2.0. Liquibase owns the schema
+        here, so spring.modulith.events.jdbc.schema-initialization.enabled stays false (its default).
+        Not owned by either module - it serves every module-to-module event. Re-diff against the
+        bundled script on every Spring Modulith upgrade.
+      changes:
+        - sql:
+            sql: |-
+              CREATE TABLE IF NOT EXISTS event_publication (
+                id                     UUID NOT NULL,
+                listener_id            TEXT NOT NULL,
+                event_type             TEXT NOT NULL,
+                serialized_event       TEXT NOT NULL,
+                publication_date       TIMESTAMP WITH TIME ZONE NOT NULL,
+                completion_date        TIMESTAMP WITH TIME ZONE,
+                status                 TEXT,
+                completion_attempts    INT,
+                last_resubmission_date TIMESTAMP WITH TIME ZONE,
+                PRIMARY KEY (id)
+              )
+        - sql:
+            sql: |-
+              CREATE INDEX IF NOT EXISTS event_publication_serialized_event_hash_idx
+                  ON event_publication USING hash(serialized_event)
+        - sql:
+            sql: |-
+              CREATE INDEX IF NOT EXISTS event_publication_by_completion_date_idx
+                  ON event_publication (completion_date)

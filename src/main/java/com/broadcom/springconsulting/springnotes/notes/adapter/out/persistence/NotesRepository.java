@@ -17,6 +17,14 @@ interface NotesRepository extends ListCrudRepository<NoteEntity, UUID> {
     @Query( "SELECT * FROM notes WHERE owner = :owner AND id > :cursor ORDER BY id LIMIT :limit" )
     List<NoteEntity> findAfterCursor( @Param( "owner" ) String owner, @Param( "cursor" ) UUID cursor, @Param( "limit" ) int limit );
 
+    // Cross-owner paging for NoteDetails consumers (see LoadAllNoteDetailsUseCase) - deliberately
+    // not owner-scoped, unlike every query above.
+    @Query( "SELECT * FROM notes ORDER BY id LIMIT :limit" )
+    List<NoteEntity> findAllFirst( @Param( "limit" ) int limit );
+
+    @Query( "SELECT * FROM notes WHERE id > :after ORDER BY id LIMIT :limit" )
+    List<NoteEntity> findAllAfter( @Param( "after" ) UUID after, @Param( "limit" ) int limit );
+
     @Modifying
     @Query( "DELETE FROM notes WHERE id = :id AND owner = :owner" )
     int deleteByIdAndOwner( @Param( "id" ) UUID id, @Param( "owner" ) String owner );
