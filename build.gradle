@@ -112,11 +112,12 @@ tasks.cyclonedxDirectBom {
 }
 
 dependencyCheck {
-	// Same scope as the SBOM (cyclonedxDirectBom, above): only what ships.
-	scanConfigurations = [ 'runtimeClasspath' ]
-	// Spring Boot makes runtimeClasspath extend developmentOnly -> testAndDevelopmentOnly, and the
-	// plugin treats any config with "test" in its hierarchy as a test config and skips it - so with
-	// the default (true) it scanned 0 dependencies. scanConfigurations above already excludes tests.
+	// Only what ships: Spring Boot's productionRuntimeClasspath is runtimeClasspath minus
+	// developmentOnly (devtools), i.e. exactly what bootJar / the native image contain.
+	scanConfigurations = [ 'productionRuntimeClasspath' ]
+	// The plugin skips any configuration with "test" anywhere in its hierarchy; runtimeClasspath's
+	// includes Boot's testAndDevelopmentOnly, which made every scan cover 0 dependencies.
+	// scanConfigurations above already excludes test classpaths, so the heuristic adds nothing.
 	skipTestGroups = false
 	formats = [ 'HTML', 'JSON', 'SARIF' ]
 
