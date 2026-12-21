@@ -162,7 +162,7 @@ stop_app() {
   else kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 }
 
-fail() { echo "::error::$*"; [ -n "$CID" ] && "$ENGINE" logs "$CID" >"$LOG" 2>&1 || true; echo "----- app log (tail) -----"; tail -n 120 "$LOG" 2>/dev/null || true; echo "----- fake-ollama log -----"; tail -n 20 "$WORK/fake-ollama.log" 2>/dev/null || true; exit 1; }
+fail() { echo "::error::$*"; [ -n "$CID" ] && "$ENGINE" logs "$CID" >"$LOG" 2>&1 || true; echo "----- app log: exceptions -----"; grep -E "(Exception|Error)[:)]|Caused by|ERROR|WARN" "$LOG" | cut -c1-400 | head -n 40; echo "----- app log (tail) -----"; tail -n 80 "$LOG" | cut -c1-300 2>/dev/null || true; echo "----- fake-ollama log -----"; tail -n 20 "$WORK/fake-ollama.log" 2>/dev/null || true; exit 1; }
 
 # Polls (up to 30s) until the given command succeeds; the notes -> chat index update is asynchronous.
 wait_for() {
