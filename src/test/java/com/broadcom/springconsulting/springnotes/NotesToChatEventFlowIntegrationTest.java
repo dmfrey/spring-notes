@@ -66,7 +66,7 @@ class NotesToChatEventFlowIntegrationTest {
 
         var note = createNoteUseCase.execute( new CreateNoteCommand( OWNER, "Grocery List", "Milk, eggs, bread", NoteType.TEXT, List.of() ) );
 
-        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedContent( note.id() ) ).contains( "Milk, eggs, bread" ) );
+        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedText( note.id() ) ).contains( "Milk, eggs, bread" ) );
 
         assertThat( indexedOwner( note.id() ) ).isEqualTo( OWNER );
 
@@ -76,11 +76,11 @@ class NotesToChatEventFlowIntegrationTest {
     void anUpdatedNoteIsReindexedWithItsNewContent() {
 
         var note = createNoteUseCase.execute( new CreateNoteCommand( OWNER, "Plan", "Original plan", NoteType.TEXT, List.of() ) );
-        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedContent( note.id() ) ).contains( "Original plan" ) );
+        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedText( note.id() ) ).contains( "Original plan" ) );
 
         updateNoteUseCase.execute( new UpdateNoteCommand( note.id(), OWNER, "Plan", "Revised plan" ) );
 
-        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedContent( note.id() ) ).contains( "Revised plan" ) );
+        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedText( note.id() ) ).contains( "Revised plan" ) );
 
     }
 
@@ -88,11 +88,11 @@ class NotesToChatEventFlowIntegrationTest {
     void aChecklistChangeIsReindexedFromTheNotesCurrentItems() {
 
         var note = createNoteUseCase.execute( new CreateNoteCommand( OWNER, "Groceries", null, NoteType.LIST, List.of( "Milk" ) ) );
-        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedContent( note.id() ) ).contains( "- [ ] Milk" ) );
+        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedText( note.id() ) ).contains( "- [ ] Milk" ) );
 
         addChecklistItemUseCase.execute( new AddChecklistItemCommand( note.id(), OWNER, "Bread" ) );
 
-        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedContent( note.id() ) ).contains( "- [ ] Milk" ).contains( "- [ ] Bread" ) );
+        await().atMost( TIMEOUT ).untilAsserted( () -> assertThat( indexedText( note.id() ) ).contains( "- [ ] Milk" ).contains( "- [ ] Bread" ) );
 
     }
 
@@ -118,6 +118,12 @@ class NotesToChatEventFlowIntegrationTest {
                 "SELECT COUNT(*) FROM event_publication WHERE completion_date IS NULL AND serialized_event LIKE ?",
                 Integer.class, "%" + note.id() + "%" ) ).isZero() );
 
+    }
+
+    // All of the note's index text as one string. A checklist is one row of several lines, so
+    // asserting on the List<String> of rows would compare whole rows instead of finding the text.
+    private String indexedText( UUID noteId ) {
+        return String.join( "\n", indexedContent( noteId ) );
     }
 
     private List<String> indexedContent( UUID noteId ) {

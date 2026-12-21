@@ -21,7 +21,9 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.in.Updat
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.modulith.test.ApplicationModuleTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.modulith.test.PublishedEvents;
 
 import java.util.List;
@@ -32,9 +34,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 // modules rely on it for: the events it publishes (the "events" named interface) and the read use
 // cases it exposes (the "api" one). What a consumer does with them is the consumer's test; this
 // is the contract from the producer's side.
-@ApplicationModuleTest
+// extraIncludes: the REST adapters of both modules declare API versions, which only the root
+// configuration module's WebConfiguration knows how to resolve - a standalone module context
+// without it cannot even build its request mappings. The same module also brings @EnableAsync,
+// the failed-publication resubmitter and security, so a JwtDecoder is mocked as in the full tests.
+@ApplicationModuleTest( extraIncludes = "configuration" )
 @Import( ModuleTestcontainersConfiguration.class )
 class NotesModuleEventsTest {
+
+    @MockitoBean
+    JwtDecoder jwtDecoder;
 
     static final String OWNER = "user-sub-1";
 

@@ -14,6 +14,7 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.FailedEventPublications;
 import org.springframework.modulith.events.ResubmissionOptions;
@@ -39,9 +40,16 @@ import static org.mockito.Mockito.verify;
 // The use cases are mocked - this is about delivery, not indexing (the index itself is covered by
 // ChatIndexingAndRetrievalIntegrationTest and NotesToChatEventFlowIntegrationTest). The two notes
 // use cases are mocked because the notes module's beans are not part of this module's context.
-@ApplicationModuleTest
+// extraIncludes: the REST adapters of both modules declare API versions, which only the root
+// configuration module's WebConfiguration knows how to resolve - a standalone module context
+// without it cannot even build its request mappings. The same module also brings @EnableAsync,
+// the failed-publication resubmitter and security, so a JwtDecoder is mocked as in the full tests.
+@ApplicationModuleTest( extraIncludes = "configuration" )
 @Import( DataTestcontainersConfiguration.class )
 class ChatModuleEventsTest {
+
+    @MockitoBean
+    JwtDecoder jwtDecoder;
 
     @MockitoBean
     SyncNoteIndexUseCase syncNoteIndexUseCase;
