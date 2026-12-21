@@ -355,7 +355,7 @@ jobs:
           MAVEN_MIRROR_USERNAME: ${{ steps.op.outputs.MAVEN_MIRROR_USERNAME }}
           MAVEN_MIRROR_PASSWORD: ${{ steps.op.outputs.MAVEN_MIRROR_PASSWORD }}
           NVD_DATAFEED_URL: ${{ steps.op.outputs.NVD_DATAFEED_URL }}
-        run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle dependencyCheckAnalyze --info
+        run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle dependencyCheckAnalyze
 
       - name: Summarize findings
         if: always()
