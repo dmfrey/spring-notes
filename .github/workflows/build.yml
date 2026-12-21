@@ -321,13 +321,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
 
+      # Mirror settings come from 1Password (same pattern as dmfrey/home-gitops): only
+      # OP_SERVICE_ACCOUNT_TOKEN is a GitHub secret.
+      - name: Load mirror settings from 1Password
+        id: op
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}"
+          MAVEN_MIRROR_URL: op://GitHub/spring-notes/MAVEN_MIRROR_URL
+          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes/MAVEN_MIRROR_USERNAME
+          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes/MAVEN_MIRROR_PASSWORD
+          NVD_DATAFEED_URL: op://GitHub/spring-notes/NVD_DATAFEED_URL
+
       - name: Check NVD mirror is reachable
         env:
-          NVD_DATAFEED_URL: ${{ vars.NVD_DATAFEED_URL }}
+          NVD_DATAFEED_URL: ${{ steps.op.outputs.NVD_DATAFEED_URL }}
         run: |
           set -euo pipefail
           if [ -z "$NVD_DATAFEED_URL" ]; then
-            echo "::error::Repository variable NVD_DATAFEED_URL is not set."
+            echo "::error::NVD_DATAFEED_URL was not loaded from 1Password (op://GitHub/spring-notes/NVD_DATAFEED_URL)."
             exit 1
           fi
           # The feed URL is a template (nvdcve-{0}.json.gz); probe the cache properties file next to it.
@@ -337,10 +349,10 @@ jobs:
 
       - name: Run dependency-check
         env:
-          MAVEN_MIRROR_URL: ${{ vars.MAVEN_MIRROR_URL }}
-          MAVEN_MIRROR_USERNAME: ${{ secrets.MAVEN_MIRROR_USERNAME }}
-          MAVEN_MIRROR_PASSWORD: ${{ secrets.MAVEN_MIRROR_PASSWORD }}
-          NVD_DATAFEED_URL: ${{ vars.NVD_DATAFEED_URL }}
+          MAVEN_MIRROR_URL: ${{ steps.op.outputs.MAVEN_MIRROR_URL }}
+          MAVEN_MIRROR_USERNAME: ${{ steps.op.outputs.MAVEN_MIRROR_USERNAME }}
+          MAVEN_MIRROR_PASSWORD: ${{ steps.op.outputs.MAVEN_MIRROR_PASSWORD }}
+          NVD_DATAFEED_URL: ${{ steps.op.outputs.NVD_DATAFEED_URL }}
         run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle dependencyCheckAnalyze
 
       - name: Summarize findings
@@ -394,11 +406,25 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
 
+      # Mirror settings come from 1Password (same pattern as dmfrey/home-gitops): only
+      # OP_SERVICE_ACCOUNT_TOKEN is a GitHub secret.
+      # sbom-submit is a required check: if 1Password is unavailable, carry on and let the init
+      # script fall back to the public repositories instead of failing the job.
+      - name: Load mirror settings from 1Password
+        id: op
+        continue-on-error: true
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}"
+          MAVEN_MIRROR_URL: op://GitHub/spring-notes/MAVEN_MIRROR_URL
+          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes/MAVEN_MIRROR_USERNAME
+          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes/MAVEN_MIRROR_PASSWORD
+
       - name: Generate SBOM
         env:
-          MAVEN_MIRROR_URL: ${{ vars.MAVEN_MIRROR_URL }}
-          MAVEN_MIRROR_USERNAME: ${{ secrets.MAVEN_MIRROR_USERNAME }}
-          MAVEN_MIRROR_PASSWORD: ${{ secrets.MAVEN_MIRROR_PASSWORD }}
+          MAVEN_MIRROR_URL: ${{ steps.op.outputs.MAVEN_MIRROR_URL }}
+          MAVEN_MIRROR_USERNAME: ${{ steps.op.outputs.MAVEN_MIRROR_USERNAME }}
+          MAVEN_MIRROR_PASSWORD: ${{ steps.op.outputs.MAVEN_MIRROR_PASSWORD }}
         run: ./gradlew --init-script .github/gradle/cluster-mirror.init.gradle cyclonedxBom
 
       - name: Upload SBOM to Dependency-Track

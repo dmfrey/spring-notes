@@ -234,7 +234,7 @@ through the REST API — not just checking that the app starts.
 
 GitHub Actions (`.github/workflows/build.yml`):
 - **test** job: runs on every push and PR against `main`
-- **dependency-check** job (in-cluster runner, report-only): OWASP dependency-check against the in-cluster NVD mirror. Needs repo variables `NVD_DATAFEED_URL` (vulnz feed template, `.../nvdcve-{0}.json.gz`) and `MAVEN_MIRROR_URL` (Reposilite `/maven`, which also proxies the Spring repos and the Plugin Portal), plus secrets `MAVEN_MIRROR_USERNAME`/`MAVEN_MIRROR_PASSWORD` (a Reposilite token: the repo is private). In-cluster jobs resolve dependencies through `.github/gradle/cluster-mirror.init.gradle`; locally, leave both unset and set `NVD_API_KEY` to run `./gradlew dependencyCheckAnalyze` against the public NVD.
+- **dependency-check** job (in-cluster runner, report-only): OWASP dependency-check against the in-cluster NVD mirror. Mirror settings are loaded from 1Password with `1password/load-secrets-action` (same pattern as dmfrey/home-gitops; only `OP_SERVICE_ACCOUNT_TOKEN` is a GitHub secret): item `spring-notes` in vault `GitHub`, fields `NVD_DATAFEED_URL` (vulnz feed template, `.../nvdcve-{0}.json.gz`), `MAVEN_MIRROR_URL` (Reposilite `/maven`, which also proxies the Spring repos and the Plugin Portal), and `MAVEN_MIRROR_USERNAME`/`MAVEN_MIRROR_PASSWORD` (a Reposilite token: the repo is private). In-cluster jobs resolve dependencies through `.github/gradle/cluster-mirror.init.gradle`; locally, leave both unset and set `NVD_API_KEY` to run `./gradlew dependencyCheckAnalyze` against the public NVD.
 - **build-native-image** job: runs on push to `main` only; builds and pushes to GHCR as both `:<git-sha>` and `:latest`
 
 Images are published to `ghcr.io/dmfrey/spring-notes`.
