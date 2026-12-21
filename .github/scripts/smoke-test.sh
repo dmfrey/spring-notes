@@ -102,8 +102,13 @@ class H(http.server.BaseHTTPRequestHandler):
             inputs = [inputs] if isinstance(inputs, str) else inputs
             vecs = []
             for t in inputs:
+                # Every text gets nearly the same vector (a shared base plus a little per-text noise), so
+                # cosine similarity is ~1 for any pair. Fully random vectors made retrieval a coin flip:
+                # pgvector's default threshold keeps only positively-correlated rows, and the smoke test
+                # now asserts that an indexed note is (and a deleted one is not) retrieved into the prompt.
+                base = random.Random("smoke-base")
                 rnd = random.Random(t)
-                vecs.append([rnd.uniform(-1, 1) for _ in range(768)])
+                vecs.append([base.uniform(-1, 1) + rnd.uniform(-0.01, 0.01) for _ in range(768)])
             self._json({"model": req.get("model"), "embeddings": vecs, "total_duration": 1, "load_duration": 1, "prompt_eval_count": 1})
         elif self.path == "/api/chat":
             open(work + "/ollama-chat-last.json", "w").write(json.dumps(req))
