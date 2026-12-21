@@ -239,6 +239,8 @@ Ollama and checks memory survives a restart — that is what verifies this path 
 
 (Update 2026-12, Modulith: notes -> chat events are Spring Modulith publications now, serialised to `event_publication` by Jackson and delivered on another thread - the same "works on the JVM, can fail only in the native image, only on first use" shape as the incidents above. `NoteEventRuntimeHints` already registers the four event records, and with the registry restricted to `@ApplicationModuleListener` those are the only types it serialises; `.github/scripts/smoke-test.sh` proves it by creating, updating and deleting a note and checking the change reaches chat's index and the chat prompt. A new `NoteEvent` subtype needs a hint *and* a case in `NoteIndexEventListener`'s switch - the sealed switch makes forgetting the second a compile error.)
 
+(Update 2026-12, Modulith, found by the CI native smoke test: Spring Modulith reflectively calls `ApplicationListenerMethodAdapter.getTargetMethod()` for every published event (`EventListenerMethodMetadata`), which GraalVM does not cover - the first `POST /notes` in the native image returned 500 with `MissingReflectionRegistrationError`. Registered in `EventPublicationConfiguration.ModulithRuntimeHints`; the JVM tests could never see this.)
+
 **When testing a Liquibase reflection fix, you must restart the app at least twice against the
 same already-migrated database** — testing only a fresh/first boot will not catch this class of
 bug:

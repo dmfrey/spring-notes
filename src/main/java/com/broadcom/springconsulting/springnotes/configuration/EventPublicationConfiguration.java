@@ -2,7 +2,12 @@ package com.broadcom.springconsulting.springnotes.configuration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.aot.hint.ExecutableMode;
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.context.event.ApplicationListenerMethodAdapter;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.modulith.events.AbandonPolicy;
 import org.springframework.modulith.events.FailedEventPublications;
@@ -25,7 +30,32 @@ import java.time.Duration;
 @Configuration
 @EnableAsync
 @EnableScheduling
+@ImportRuntimeHints( EventPublicationConfiguration.ModulithRuntimeHints.class )
 public class EventPublicationConfiguration {
+
+    /**
+     * Spring Modulith decides whether a transactional listener belongs in the registry by calling
+     * {@code ApplicationListenerMethodAdapter.getTargetMethod()} reflectively
+     * ({@code EventListenerMethodMetadata}), once per published event. GraalVM's default metadata
+     * does not cover that method, so in the native image the first note written threw
+     * {@code MissingReflectionRegistrationError} and the request failed with a 500 - on the JVM
+     * it works, and a boot-only check never publishes an event. Same failure class as
+     * {@code NoteEventRuntimeHints} / {@code LiquibaseConfiguration.ChangeRuntimeHints}.
+     */
+    static class ModulithRuntimeHints implements RuntimeHintsRegistrar {
+
+        @Override
+        public void registerHints( RuntimeHints hints, ClassLoader classLoader ) {
+            try {
+                hints.reflection().registerMethod(
+                        ApplicationListenerMethodAdapter.class.getMethod( "getTargetMethod" ),
+                        ExecutableMode.INVOKE );
+            } catch ( NoSuchMethodException e ) {
+                throw new IllegalStateException( "Spring Modulith's reflective lookup target is gone - re-check EventListenerMethodMetadata", e );
+            }
+        }
+
+    }
 
     /**
      * A listener that throws leaves its publication {@code FAILED}; nothing retries it until this
