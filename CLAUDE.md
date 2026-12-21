@@ -1,11 +1,11 @@
 # spring-notes
 
-Spring Boot 4.0.5 application targeting Kubernetes deployment via FluxCD HelmRelease.
+Spring Boot 4.2 application targeting Kubernetes deployment via FluxCD HelmRelease.
 
 ## Tech Stack
 
 - **Java 25** (toolchain) — temporarily on 25; upgrade to 26 when `native-image-svm 26` is available in the Paketo BellSoft Liberica buildpack ([track here](https://github.com/paketo-buildpacks/bellsoft-liberica/releases))
-- **Spring Boot 4.0.5** with GraalVM native image (`org.graalvm.buildtools.native`)
+- **Spring Boot 4.2.1** + **Spring AI 2.1.1** with GraalVM native image (`org.graalvm.buildtools.native`)
 - **Spring Data JDBC** + **Liquibase** (PostgreSQL)
 - **Spring MVC** (webmvc)
 - **Observability**: OpenTelemetry, Micrometer tracing (Brave bridge), Prometheus, datasource-micrometer

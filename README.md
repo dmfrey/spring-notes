@@ -15,7 +15,7 @@ metrics from the running deployment, served by [kromgo](https://github.com/kasha
 ## Tech stack
 
 **Backend**
-- Java 25, Spring Boot 4.1.0, compiled to a GraalVM native image
+- Java 25, Spring Boot 4.2.1, compiled to a GraalVM native image
 - Spring Data JDBC + Liquibase (PostgreSQL), Spring MVC, event sourcing over RabbitMQ
 - OAuth2/OIDC resource server (Authentik in production)
 - OpenTelemetry, Micrometer tracing, Prometheus, Dependency-Track for SBOM/vulnerability scanning
