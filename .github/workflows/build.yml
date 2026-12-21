@@ -328,10 +328,10 @@ jobs:
         uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         env:
           OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}"
-          MAVEN_MIRROR_URL: op://GitHub/spring-notes/MAVEN_MIRROR_URL
-          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes/MAVEN_MIRROR_USERNAME
-          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes/MAVEN_MIRROR_PASSWORD
-          NVD_DATAFEED_URL: op://GitHub/spring-notes/NVD_DATAFEED_URL
+          MAVEN_MIRROR_URL: op://GitHub/spring-notes-gh/MAVEN_MIRROR_URL
+          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes-gh/MAVEN_MIRROR_USERNAME
+          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes-gh/MAVEN_MIRROR_PASSWORD
+          NVD_DATAFEED_URL: op://GitHub/spring-notes-gh/NVD_DATAFEED_URL
 
       - name: Check NVD mirror is reachable
         env:
@@ -339,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$NVD_DATAFEED_URL" ]; then
-            echo "::error::NVD_DATAFEED_URL was not loaded from 1Password (op://GitHub/spring-notes/NVD_DATAFEED_URL)."
+            echo "::error::NVD_DATAFEED_URL was not loaded from 1Password (op://GitHub/spring-notes-gh/NVD_DATAFEED_URL)."
             exit 1
           fi
           # The feed URL is a template (nvdcve-{0}.json.gz); probe the cache properties file next to it.
@@ -416,9 +416,9 @@ jobs:
         uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         env:
           OP_SERVICE_ACCOUNT_TOKEN: "${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}"
-          MAVEN_MIRROR_URL: op://GitHub/spring-notes/MAVEN_MIRROR_URL
-          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes/MAVEN_MIRROR_USERNAME
-          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes/MAVEN_MIRROR_PASSWORD
+          MAVEN_MIRROR_URL: op://GitHub/spring-notes-gh/MAVEN_MIRROR_URL
+          MAVEN_MIRROR_USERNAME: op://GitHub/spring-notes-gh/MAVEN_MIRROR_USERNAME
+          MAVEN_MIRROR_PASSWORD: op://GitHub/spring-notes-gh/MAVEN_MIRROR_PASSWORD
 
       - name: Generate SBOM
         env:
