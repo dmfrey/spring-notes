@@ -1,41 +1,74 @@
 package com.broadcom.springconsulting.springnotes.chat.application.domain.service;
 
-import com.broadcom.springconsulting.springnotes.chat.application.port.out.IndexNotePort;
-import com.broadcom.springconsulting.springnotes.chat.application.port.out.LoadNotesMissingIndexPort;
+import com.broadcom.springconsulting.springnotes.chat.application.port.in.SyncNoteIndexUseCase;
+import com.broadcom.springconsulting.springnotes.chat.application.port.in.SyncNoteIndexUseCase.SyncNoteIndexCommand;
+import com.broadcom.springconsulting.springnotes.chat.application.port.out.LoadIndexedNoteIdsPort;
+import com.broadcom.springconsulting.springnotes.chat.application.port.out.LoadNoteSourcePort;
+import com.broadcom.springconsulting.springnotes.chat.application.port.out.LoadNoteSourcePort.NoteSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
-// One-time backfill for notes that existed before the chat feature did, mirroring
-// NoteEventBackfillRunner's pattern: safe to run on every startup indefinitely, since
-// loadNotesMissingIndex() only ever returns notes that still lack a vector_store row.
+import java.util.UUID;
+
+// Backfill for notes that have no index entry yet - ones that predate the chat feature, or whose
+// index event was lost. Safe to run on every startup indefinitely: it only ever touches notes that
+// still lack an entry. Pages through every note via the notes module's API and asks the vector
+// store which of each page it already holds, rather than joining the two tables in SQL - chat does
+// not read notes' tables.
+//
+// It indexes by calling SyncNoteIndexUseCase with just the id, not by writing the page's content:
+// the page was read a moment ago, and a note edited since then would otherwise be indexed with its
+// old text on top of the newer entry an event handler may already have written. The use case
+// re-reads the note under the per-note lock.
 @Component
 class NoteIndexBackfillRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger( NoteIndexBackfillRunner.class );
+    static final int PAGE_SIZE = 100;
 
-    private final LoadNotesMissingIndexPort loadNotesMissingIndexPort;
-    private final IndexNotePort indexNotePort;
+    private final LoadNoteSourcePort loadNoteSourcePort;
+    private final LoadIndexedNoteIdsPort loadIndexedNoteIdsPort;
+    private final SyncNoteIndexUseCase syncNoteIndexUseCase;
 
-    NoteIndexBackfillRunner( LoadNotesMissingIndexPort loadNotesMissingIndexPort, IndexNotePort indexNotePort ) {
-        this.loadNotesMissingIndexPort = loadNotesMissingIndexPort;
-        this.indexNotePort = indexNotePort;
+    NoteIndexBackfillRunner( LoadNoteSourcePort loadNoteSourcePort, LoadIndexedNoteIdsPort loadIndexedNoteIdsPort, SyncNoteIndexUseCase syncNoteIndexUseCase ) {
+        this.loadNoteSourcePort = loadNoteSourcePort;
+        this.loadIndexedNoteIdsPort = loadIndexedNoteIdsPort;
+        this.syncNoteIndexUseCase = syncNoteIndexUseCase;
     }
 
     @Override
     public void run( ApplicationArguments args ) {
-        var notes = loadNotesMissingIndexPort.loadNotesMissingIndex();
+        UUID after = null;
+        int indexed = 0;
 
-        if ( notes.isEmpty() ) {
-            return;
+        while ( true ) {
+            var page = loadNoteSourcePort.loadNotes( after, PAGE_SIZE );
+
+            if ( page.isEmpty() ) {
+                break;
+            }
+
+            var alreadyIndexed = loadIndexedNoteIdsPort.loadIndexedIds( page.stream().map( NoteSource::id ).toList() );
+
+            for ( var note : page ) {
+                if ( !alreadyIndexed.contains( note.id() ) ) {
+                    syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( note.id() ) );
+                    indexed++;
+                }
+            }
+
+            if ( page.size() < PAGE_SIZE ) {
+                break;
+            }
+
+            after = page.getLast().id();
         }
 
-        log.info( "Indexing {} pre-existing note(s) for chat retrieval", notes.size() );
-
-        for ( var note : notes ) {
-            indexNotePort.index( note.id(), note.owner(), note.title(), note.content() );
+        if ( indexed > 0 ) {
+            log.info( "Indexed {} pre-existing note(s) for chat retrieval", indexed );
         }
     }
 
