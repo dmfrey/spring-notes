@@ -2,6 +2,7 @@ package com.broadcom.springconsulting.springnotes.notes.adapter.out.persistence;
 
 import com.broadcom.springconsulting.springnotes.DataTestcontainersConfiguration;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteDetails;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesMissingEventsPort;
 import com.broadcom.springconsulting.springnotes.notes.configuration.NotesConfiguration;
@@ -350,6 +351,51 @@ class NotesPersistenceAdapterTest {
         var slice = adapter.loadNotes( OWNER, null, 25 );
 
         assertThat( slice.notes() ).singleElement().satisfies( n -> assertThat( n.items() ).isEqualTo( original ) );
+
+    }
+
+    @Test
+    void loadById_returnsTheNoteWithItsOwnerAndItems() {
+
+        var items = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
+        var saved = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, items );
+
+        var details = adapter.loadById( saved.id() );
+
+        assertThat( details ).hasValueSatisfying( d -> {
+            assertThat( d.id() ).isEqualTo( saved.id() );
+            assertThat( d.owner() ).isEqualTo( OWNER );
+            assertThat( d.title() ).isEqualTo( "Groceries" );
+            assertThat( d.type() ).isEqualTo( NoteType.LIST );
+            assertThat( d.items() ).isEqualTo( items );
+        } );
+
+    }
+
+    @Test
+    void loadById_whenTheNoteDoesNotExist_isEmpty() {
+
+        assertThat( adapter.loadById( UuidCreator.getTimeOrderedEpoch() ) ).isEmpty();
+
+    }
+
+    @Test
+    void loadAll_pagesAcrossOwnersInIdOrder() {
+
+        var saved = List.of(
+                adapter.saveNote( OWNER, "First", "a", NoteType.TEXT, List.of() ),
+                adapter.saveNote( OTHER_OWNER, "Second", "b", NoteType.TEXT, List.of() ),
+                adapter.saveNote( OWNER, "Third", "c", NoteType.TEXT, List.of() )
+        );
+        // ids are time-ordered but not strictly monotonic within a millisecond, so expect id order, not insert order
+        var idsInOrder = saved.stream().map( n -> n.id() ).sorted().toList();
+
+        var firstPage = adapter.loadAll( null, 2 );
+        var secondPage = adapter.loadAll( firstPage.getLast().id(), 2 );
+
+        assertThat( firstPage ).extracting( NoteDetails::id ).containsExactlyElementsOf( idsInOrder.subList( 0, 2 ) );
+        assertThat( secondPage ).extracting( NoteDetails::id ).containsExactly( idsInOrder.get( 2 ) );
+        assertThat( firstPage ).extracting( NoteDetails::owner ).isSubsetOf( OWNER, OTHER_OWNER );
 
     }
 

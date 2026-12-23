@@ -112,6 +112,15 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 **Root Configuration** (`com.broadcom.springconsulting.spring_notes.configuration/`):
 - Cross-cutting concerns only (security, observability config, etc.)
 
+### Cross-feature seams (notes -> chat)
+
+Features talk in two ways only, and `ArchitectureTest` + `ModuleDataOwnershipTest` enforce it:
+
+- **Events (write side).** Notes publishes `NoteEvent`s to the `notes.events` exchange; chat's `NoteIndexEventListener` consumes them. Delivery is at-least-once and not ordered, so an event is a *notification*: the listener takes only the note id and the use case (`SyncNoteIndexUseCase`) re-reads the note's current state. Never index text carried by an event - a late or redelivered `NoteCreated` would overwrite a newer `NoteUpdated`.
+- **Read API (read side).** Chat reads a note through notes' `LoadNoteDetailsUseCase` / `LoadAllNoteDetailsUseCase`, via `chat/adapter/out/notes/NotesModuleAdapter`, which translates `NoteDetails` into chat's own `NoteSource`. Chat never queries notes' tables - `ModuleDataOwnershipTest` is a tripwire for SQL naming another feature's tables (it cannot see names assembled at runtime or SQL in resource files).
+- **Per-note lock.** `NoteIndexLocks` makes each note's read-then-write one critical section, so two handlers for the same note cannot interleave and leave stale text. It is in-process: with more than one replica it would have to become a database advisory lock.
+- ArchUnit package patterns must be anchored on the full root package (`com.broadcom.springconsulting.springnotes.notes..`), not `..notes..` - chat has a package literally named `adapter.out.notes`.
+
 ### Adding a New Feature
 
 1. Create the package tree under `com.broadcom.springconsulting.spring_notes.<feature>`

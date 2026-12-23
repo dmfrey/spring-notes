@@ -97,22 +97,30 @@ class ArchitectureTest {
                     .should().notBePublic()
                     .because( "adapters are Spring-managed implementation details wired in via their port interface - nothing references the adapter class by name" );
 
+    // Anchored on the full root package on purpose: chat has a package literally named
+    // adapter.out.notes, which a bare "..notes.." pattern would mistake for the notes feature.
+    static final String NOTES_FEATURE = "com.broadcom.springconsulting.springnotes.notes..";
+    static final String CHAT_FEATURE = "com.broadcom.springconsulting.springnotes.chat..";
+
     @ArchTest
     static final ArchRule notes_must_not_depend_on_chat =
-            noClasses().that().resideInAPackage( "..notes.." )
-                    .should().dependOnClassesThat().resideInAPackage( "..chat.." )
+            noClasses().that().resideInAPackage( NOTES_FEATURE )
+                    .should().dependOnClassesThat().resideInAPackage( CHAT_FEATURE )
                     .because( "notes must stay unaware chat exists - chat reacts to notes' published events over RabbitMQ, not the reverse" );
 
     @ArchTest
-    static final ArchRule chat_domain_must_not_depend_on_notes =
-            noClasses().that().resideInAPackage( "..chat.application.." )
-                    .should().dependOnClassesThat().resideInAPackage( "..notes.." )
-                    .because( "chat's coupling to notes is confined to its adapter/configuration layers (consuming notes' published events and exchange name) - chat's domain and ports stay feature-agnostic" );
+    static final ArchRule chat_touches_notes_only_through_its_listener_and_anti_corruption_adapter =
+            noClasses().that().resideInAPackage( CHAT_FEATURE )
+                    .and().resideOutsideOfPackages(
+                            "com.broadcom.springconsulting.springnotes.chat.adapter.out.messaging..",
+                            "com.broadcom.springconsulting.springnotes.chat.adapter.out.notes.." )
+                    .should().dependOnClassesThat().resideInAPackage( NOTES_FEATURE )
+                    .because( "chat's coupling to notes is confined to the event listener (which knows the event types) and the adapter that reads a note through notes' use cases and translates it into chat's own NoteSource" );
 
     @ArchTest
     static final ArchRule root_configuration_must_not_depend_on_a_specific_feature =
             noClasses().that().resideInAPackage( "com.broadcom.springconsulting.springnotes.configuration" )
-                    .should().dependOnClassesThat().resideInAnyPackage( "..notes..", "..chat.." )
+                    .should().dependOnClassesThat().resideInAnyPackage( NOTES_FEATURE, CHAT_FEATURE )
                     .because( "root configuration is cross-cutting only (security, observability, ...) - feature-scoped wiring belongs in each feature's own configuration package" );
 
 }
