@@ -58,7 +58,7 @@ jobs:
         run: ./gradlew test
 
       - name: Upload Java coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: java-coverage-report
@@ -67,7 +67,7 @@ jobs:
       # Hand compiled classes + the JaCoCo XML to the sonarqube job, which runs on a different
       # (in-cluster) runner and so can't reuse this workspace.
       - name: Upload coverage inputs for SonarQube
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: sonar-inputs
           path: |
@@ -377,7 +377,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload dependency-check report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: dependency-check-report
@@ -500,7 +500,7 @@ jobs:
           fi
 
       - name: Upload SBOM and findings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: dependency-track-scan
