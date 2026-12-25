@@ -6,11 +6,9 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
-import org.springframework.transaction.annotation.Transactional;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 // Encodes the hexagonal architecture conventions documented in CLAUDE.md ("Architecture" /
 // "Conventions" sections) as executable rules, so a violation is caught in this build rather
@@ -64,10 +62,12 @@ class ArchitectureTest {
                             "org.postgresql..", "java.sql..", "javax.sql.." )
                     .because( "output adapters translate database failures into domain exceptions (ConcurrentNoteChangeException), services never catch a database one" );
 
+    // On the whole annotation package, not just annotated methods: @Transactional works from the class
+    // and from the use case interface too.
     @ArchTest
     static final ArchRule retried_changes_must_not_open_their_own_transaction =
-            noMethods().that().areDeclaredInClassesThat( USE_THE_RETRIER )
-                    .should().beAnnotatedWith( Transactional.class )
+            noClasses().that( USE_THE_RETRIER ).or().resideInAPackage( "..application.port.in.." )
+                    .should().dependOnClassesThat().resideInAPackage( "org.springframework.transaction.annotation.." )
                     .because( "NoteChangeRetrier opens a new transaction per attempt - one opened around it would be aborted by the first conflict, and every retry with it" );
 
     @ArchTest

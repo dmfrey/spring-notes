@@ -22,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -155,7 +154,8 @@ class ConcurrentNoteChangesIntegrationTest {
         }
     }
 
-    @TestConfiguration( proxyBeanMethods = false )
+    // No @TestConfiguration on purpose: NotesConfiguration's component scan would then pick this up in
+    // every other test of the notes feature. Unannotated, it only exists where it is @Import-ed.
     static class CollidingLoads {
 
         @Bean
