@@ -1,12 +1,12 @@
 package com.broadcom.springconsulting.springnotes.notes.application.port.out;
 
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface LoadNoteEventsPort {
 
-    List<NoteEvent> loadEvents( UUID noteId, String owner );
+    // Empty when there is no such note or it belongs to someone else.
+    NoteHistory loadEvents( UUID noteId, String owner );
 
 }

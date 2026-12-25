@@ -1,5 +1,7 @@
 package com.broadcom.springconsulting.springnotes.notes.adapter.out.persistence;
 
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -8,6 +10,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.out.Mark
 import com.github.f4b6a3.uuid.UuidCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 // Hand-rolled with NamedParameterJdbcTemplate rather than a Spring Data JDBC repository:
@@ -35,7 +39,7 @@ class NoteEventStoreAdapter implements AppendNoteEventPort, LoadNoteEventsPort, 
     }
 
     @Override
-    public void append( NoteEvent event, String owner ) {
+    public void append( NoteEvent event, String owner, long expectedVersion ) {
         log.debug( "Appending {} for note {}", event.getClass().getSimpleName(), event.noteId() );
 
         var params = new MapSqlParameterSource()
@@ -43,32 +47,42 @@ class NoteEventStoreAdapter implements AppendNoteEventPort, LoadNoteEventsPort, 
                 .addValue( "aggregateId", event.noteId() )
                 .addValue( "owner", owner )
                 .addValue( "type", event.getClass().getSimpleName() )
+                .addValue( "sequenceNumber", expectedVersion + 1 )
                 .addValue( "payload", objectMapper.writeValueAsString( event ) )
                 // pgjdbc's setObject() can't infer a SQL type for java.time.Instant - only
                 // OffsetDateTime/LocalDateTime are handled directly (verified against the real
                 // PgPreparedStatement source).
                 .addValue( "occurredAt", event.occurredAt().atOffset( ZoneOffset.UTC ) );
 
-        jdbcTemplate.update( """
-                INSERT INTO note_events (id, aggregate_id, owner, type, payload, sequence_number, occurred_at)
-                VALUES (:id, :aggregateId, :owner, :type, :payload::jsonb,
-                        (SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM note_events WHERE aggregate_id = :aggregateId),
-                        :occurredAt)
-                """, params );
+        // The unique constraint on (aggregate_id, sequence_number) is what makes this check atomic:
+        // of two changes decided on the same version, only one can take the next number.
+        try {
+            jdbcTemplate.update( """
+                    INSERT INTO note_events (id, aggregate_id, owner, type, payload, sequence_number, occurred_at)
+                    VALUES (:id, :aggregateId, :owner, :type, :payload::jsonb, :sequenceNumber, :occurredAt)
+                    """, params );
+        } catch ( DuplicateKeyException e ) {
+            throw new ConcurrentNoteChangeException( event.noteId(), expectedVersion, e );
+        }
     }
 
     @Override
-    public List<NoteEvent> loadEvents( UUID noteId, String owner ) {
+    public NoteHistory loadEvents( UUID noteId, String owner ) {
         log.debug( "Loading events for note {}", noteId );
 
         var params = new MapSqlParameterSource()
                 .addValue( "aggregateId", noteId )
                 .addValue( "owner", owner );
 
-        return jdbcTemplate.query(
-                "SELECT payload FROM note_events WHERE aggregate_id = :aggregateId AND owner = :owner ORDER BY sequence_number",
+        var stored = jdbcTemplate.query(
+                "SELECT sequence_number, payload FROM note_events WHERE aggregate_id = :aggregateId AND owner = :owner ORDER BY sequence_number",
                 params,
-                ( rs, rowNum ) -> objectMapper.readValue( rs.getString( "payload" ), NoteEvent.class )
+                ( rs, rowNum ) -> Map.entry( rs.getLong( "sequence_number" ), objectMapper.readValue( rs.getString( "payload" ), NoteEvent.class ) )
+        );
+
+        return new NoteHistory(
+                stored.isEmpty() ? NoteHistory.NEW_NOTE : stored.getLast().getKey(),
+                stored.stream().map( Map.Entry::getValue ).toList()
         );
     }
 

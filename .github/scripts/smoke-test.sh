@@ -188,6 +188,24 @@ for boot in 1 2; do
     || fail "GET /notes/${id}/events failed on boot ${boot}"
   grep -q 'NoteUpdated\|Updated' "$WORK/events.json" || fail "event history missing the update on boot ${boot}: $(cat "$WORK/events.json")"
 
+  # A checklist through every item operation: each stores a ChecklistUpdated event and reads it back.
+  checklist_call() { # method path body expected-status
+    code="$(curl -s -o "$WORK/checklist.json" -w '%{http_code}' -X "$1" "http://127.0.0.1:${APP_PORT}/notes$2" \
+      -H "Authorization: Bearer ${TOKEN}" -H 'API-Version: 1' -H 'Content-Type: application/json' ${3:+-d "$3"})"
+    [ "$code" = "$4" ] || { cat "$WORK/checklist.json" 2>/dev/null; fail "$1 /notes$2 returned ${code} on boot ${boot} (expected $4)"; }
+  }
+  checklist_get() { python3 -c 'import json,sys;print(eval(sys.argv[2],{"note":json.load(open(sys.argv[1]))}))' "$WORK/checklist.json" "$1"; }
+  checklist_call POST "" "{\"title\":\"${title}-list\",\"type\":\"LIST\",\"items\":[\"Milk\",\"Eggs\"]}" 201
+  list_id="$(checklist_get 'note["id"]')"; milk="$(checklist_get 'note["items"][0]["id"]')"; eggs="$(checklist_get 'note["items"][1]["id"]')"
+  checklist_call POST "/${list_id}/items" '{"text":"Bread"}' 200
+  bread="$(checklist_get 'note["items"][2]["id"]')"
+  checklist_call PATCH "/${list_id}/items/${milk}/toggle" '{"checked":true}' 200
+  checklist_call PUT "/${list_id}/items" "{\"orderedItemIds\":[\"${bread}\",\"${milk}\",\"${eggs}\"]}" 200
+  checklist_call DELETE "/${list_id}/items/${eggs}" "" 200
+  state="$(checklist_get '",".join(i["text"]+("+" if i["checked"] else "") for i in note["items"])')"
+  [ "$state" = "Bread,Milk+" ] || fail "checklist ended up as '${state}' on boot ${boot} (expected 'Bread,Milk+')"
+  checklist_call DELETE "/${list_id}" "" 204
+
   # /chat: streamed reply via the fake Ollama; exercises the advisor + conversation memory.
   question="smoke question from boot ${boot}"
   code="$(curl -s -N -m 60 -o "$WORK/chat.out" -w '%{http_code}' -X POST "http://127.0.0.1:${APP_PORT}/chat" \
@@ -207,6 +225,6 @@ for boot in 1 2; do
   if grep -E "UnsupportedFeatureError|Cannot reflectively|Record components not available|must be included in the reflection configuration|NoClassDefFoundError" "$LOG"; then
     fail "reflection/native-image error in boot ${boot} log (matched above)"
   fi
-  echo "boot ${boot}: create/update/history/chat/delete OK, no reflection errors"
+  echo "boot ${boot}: create/update/history/checklist/chat/delete OK, no reflection errors"
 done
 echo "SMOKE TEST PASSED (2 boots on one database)"

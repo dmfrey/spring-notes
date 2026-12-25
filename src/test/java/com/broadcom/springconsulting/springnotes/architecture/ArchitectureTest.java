@@ -6,9 +6,11 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.springframework.transaction.annotation.Transactional;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 // Encodes the hexagonal architecture conventions documented in CLAUDE.md ("Architecture" /
 // "Conventions" sections) as executable rules, so a violation is caught in this build rather
@@ -33,11 +35,40 @@ class ArchitectureTest {
                     javaClass -> javaClass.getName().contains( "$$" ) || javaClass.getName().contains( "__" )
             );
 
+    private static final DescribedPredicate<JavaClass> USE_THE_RETRIER =
+            DescribedPredicate.describe(
+                    "use NoteChangeRetrier",
+                    javaClass -> javaClass.getDirectDependenciesFromSelf().stream()
+                            .anyMatch( dependency -> dependency.getTargetClass().getSimpleName().equals( "NoteChangeRetrier" ) )
+            );
+
     @ArchTest
     static final ArchRule domain_must_not_depend_on_adapters =
             noClasses().that().resideInAPackage( "..application.domain.." )
                     .should().dependOnClassesThat().resideInAPackage( "..adapter.." )
                     .because( "the domain is the center of the hexagon - it must have no idea adapters exist" );
+
+    // Jackson's annotations are the one exception: the event records are the stored JSON format.
+    @ArchTest
+    static final ArchRule domain_model_is_plain_java =
+            classes().that().resideInAPackage( "..application.domain.model.." )
+                    .should().onlyDependOnClassesThat().resideInAnyPackage(
+                            "java..", "..application.domain.model..", "com.fasterxml.jackson.annotation.." )
+                    .because( "the rules about notes must be readable and testable without Spring, a database or a mock" );
+
+    @ArchTest
+    static final ArchRule application_must_not_know_the_database =
+            noClasses().that().resideInAPackage( "..application.." )
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "org.springframework.dao..", "org.springframework.jdbc..", "org.springframework.data..",
+                            "org.postgresql..", "java.sql..", "javax.sql.." )
+                    .because( "output adapters translate database failures into domain exceptions (ConcurrentNoteChangeException), services never catch a database one" );
+
+    @ArchTest
+    static final ArchRule retried_changes_must_not_open_their_own_transaction =
+            noMethods().that().areDeclaredInClassesThat( USE_THE_RETRIER )
+                    .should().beAnnotatedWith( Transactional.class )
+                    .because( "NoteChangeRetrier opens a new transaction per attempt - one opened around it would be aborted by the first conflict, and every retry with it" );
 
     @ArchTest
     static final ArchRule ports_must_not_depend_on_adapters =

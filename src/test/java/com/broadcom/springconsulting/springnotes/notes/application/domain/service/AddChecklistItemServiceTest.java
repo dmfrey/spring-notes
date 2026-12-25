@@ -2,11 +2,12 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.AddChecklistItemUseCase.AddChecklistItemCommand;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -19,7 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Instant;
 import java.util.List;
@@ -28,10 +29,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,7 +57,7 @@ class AddChecklistItemServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AddChecklistItemService( loadNoteEventsPort, appendNoteEventPort, updateNoteItemsProjectionPort );
+        service = new AddChecklistItemService( loadNoteEventsPort, appendNoteEventPort, updateNoteItemsProjectionPort, new NoteChangeRetrier( TransactionOperations.withoutTransaction() ) );
     }
 
     @Test
@@ -64,14 +65,13 @@ class AddChecklistItemServiceTest {
 
         var id = UuidCreator.getTimeOrderedEpoch();
         when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) )
-                .thenReturn( listNoteEvents( id ) )
-                .thenReturn( listNoteEventsWithNewItem( id, "Milk" ) );
+                .thenReturn( listNoteEvents( id ) );
 
         var result = service.execute( new AddChecklistItemCommand( id, TEST_OWNER, "Milk" ) );
 
         assertThat( result.items() ).extracting( ChecklistItem::text ).containsExactly( "Milk" );
 
-        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEM_ADDED );
         assertThat( eventCaptor.getValue().text() ).isEqualTo( "Milk" );
 
@@ -83,44 +83,35 @@ class AddChecklistItemServiceTest {
     void execute_whenNoteNotOwnedOrMissing_throwsNoteNotFoundExceptionAndDoesNotAppendEvent() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
-        when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( List.of() );
+        when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( new NoteHistory( NoteHistory.NEW_NOTE, List.of() ) );
 
         assertThatThrownBy( () -> service.execute( new AddChecklistItemCommand( id, TEST_OWNER, "Milk" ) ) )
                 .isInstanceOf( NoteNotFoundException.class );
 
-        verify( appendNoteEventPort, never() ).append( any(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
 
     }
 
     @Test
-    void execute_onSequenceNumberConflict_retriesAndSucceeds() {
+    void execute_whenTheNoteChangedMeanwhile_decidesAgainOnTheNewerHistory() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
-        when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) )
-                .thenReturn( listNoteEvents( id ) )
-                .thenReturn( listNoteEvents( id ) )
-                .thenReturn( listNoteEventsWithNewItem( id, "Milk" ) );
+        var stale = listNoteEvents( id );
+        var current = stale.append( new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, UuidCreator.getTimeOrderedEpoch(), "Eggs", null, null, Instant.now() ) );
+        when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( stale ).thenReturn( current );
 
-        doThrow( new DataIntegrityViolationException( "sequence conflict" ) )
-                .doNothing()
-                .when( appendNoteEventPort ).append( any(), eq( TEST_OWNER ) );
+        doThrow( new ConcurrentNoteChangeException( id, stale.version(), null ) )
+                .when( appendNoteEventPort ).append( any(), eq( TEST_OWNER ), eq( stale.version() ) );
 
         var result = service.execute( new AddChecklistItemCommand( id, TEST_OWNER, "Milk" ) );
 
-        assertThat( result.items() ).extracting( ChecklistItem::text ).containsExactly( "Milk" );
-        verify( appendNoteEventPort, times( 2 ) ).append( any(), eq( TEST_OWNER ) );
+        assertThat( result.items() ).extracting( ChecklistItem::text ).containsExactly( "Eggs", "Milk" );
+        verify( appendNoteEventPort ).append( any(), eq( TEST_OWNER ), eq( current.version() ) );
 
     }
 
-    private static List<NoteEvent> listNoteEvents( UUID id ) {
-        return List.of( new NoteCreated( id, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of(), Instant.now() ) );
-    }
-
-    private static List<NoteEvent> listNoteEventsWithNewItem( UUID id, String text ) {
-        return List.of(
-                new NoteCreated( id, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of(), Instant.now() ),
-                new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, UuidCreator.getTimeOrderedEpoch(), text, null, null, Instant.now() )
-        );
+    private static NoteHistory listNoteEvents( UUID id ) {
+        return new NoteHistory( 1, List.of( new NoteCreated( id, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of(), Instant.now() ) ) );
     }
 
 }

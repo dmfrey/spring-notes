@@ -3,6 +3,7 @@ package com.broadcom.springconsulting.springnotes.notes.adapter.in.endpoint;
 import com.broadcom.springconsulting.springnotes.configuration.SecurityConfiguration;
 import com.broadcom.springconsulting.springnotes.configuration.WebConfiguration;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteSlice;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
@@ -500,6 +501,23 @@ class NotesEndpointTest {
                 .andExpect( status().isOk() );
 
         verify( toggleChecklistItemUseCase ).execute( new ToggleChecklistItemUseCase.ToggleChecklistItemCommand( noteId, TEST_SUBJECT, itemId, true ) );
+
+    }
+
+    @Test
+    void addChecklistItem_whenTheNoteKeepsChanging_returnsConflict() throws Exception {
+
+        UUID noteId = UuidCreator.getTimeOrderedEpoch();
+        when( addChecklistItemUseCase.execute( any() ) ).thenThrow( new ConcurrentNoteChangeException( noteId, 1, null ) );
+
+        mockMvc.perform( post( "/notes/{id}/items", noteId )
+                        .header( "API-Version", "1" )
+                        .contentType( MediaType.APPLICATION_JSON )
+                        .content( """
+                                {"text":"Milk"}
+                                """ )
+                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
+                .andExpect( status().isConflict() );
 
     }
 

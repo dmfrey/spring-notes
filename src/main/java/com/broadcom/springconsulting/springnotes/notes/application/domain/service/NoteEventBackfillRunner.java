@@ -1,5 +1,6 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesMissingEventsPort;
@@ -50,7 +51,7 @@ class NoteEventBackfillRunner implements ApplicationRunner {
             var occurredAt = note.createdDate() != null ? note.createdDate() : Instant.now();
             var event = new NoteCreated( note.id(), note.owner(), note.title(), note.content(), note.type(), note.items(), occurredAt );
 
-            appendNoteEventPort.append( event, note.owner() );
+            appendNoteEventPort.append( event, note.owner(), NoteHistory.NEW_NOTE );
         }
     }
 

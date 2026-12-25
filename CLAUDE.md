@@ -92,9 +92,15 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 **Domain Services** (`application/domain/service/`):
 - One service class per use case, implementing the corresponding interface (e.g., `CreateNoteService implements CreateNoteUseCase`)
 
+**Changing an existing note** (`NoteChangeRetrier`):
+- Load the `NoteHistory`, decide on it, then append with `history.version()`. `AppendNoteEventPort` throws `ConcurrentNoteChangeException` if the note has moved on, so nothing is ever stored on the strength of an outdated reading.
+- Do all of it inside `NoteChangeRetrier.execute(...)`, and do not put `@Transactional` on the service. Postgres refuses every statement in a transaction after one fails, so each attempt needs its own transaction. `ArchitectureTest` enforces this.
+- `ConcurrentNoteChangesIntegrationTest` proves it against real Postgres. A mocked port cannot.
+
 **Domain Model** (`application/domain/model/`):
 - Java Records to start; may gain behaviour as requirements evolve
 - Named after the real-world concept, singular, no suffix (e.g., `Note` not `NoteModel`)
+- Plain Java: no Spring, database or Micrometer types (Jackson annotations are allowed, because the events are the stored JSON). Its tests are plain Java too, with no Spring, Mockito or Testcontainers. `ArchitectureTest` and `DomainTestsArchitectureTest` enforce both.
 
 **Input Adapters** (`adapter/in/`):
 - Thin — delegate all work to input port interfaces; contain no business logic

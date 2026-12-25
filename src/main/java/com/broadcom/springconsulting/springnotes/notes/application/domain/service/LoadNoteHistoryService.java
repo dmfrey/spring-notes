@@ -29,7 +29,7 @@ class LoadNoteHistoryService implements LoadNoteHistoryUseCase {
         log.debug( "Loading history for note {}", command.id() );
 
         return Observation.createNotStarted( "notes.history", observationRegistry )
-                .observe( () -> loadNoteEventsPort.loadEvents( command.id(), command.owner() ) );
+                .observe( () -> loadNoteEventsPort.loadEvents( command.id(), command.owner() ).events() );
     }
 
 }
