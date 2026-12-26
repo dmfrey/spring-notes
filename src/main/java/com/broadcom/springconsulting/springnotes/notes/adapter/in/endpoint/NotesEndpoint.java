@@ -1,6 +1,7 @@
 package com.broadcom.springconsulting.springnotes.notes.adapter.in.endpoint;
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItemNotFoundException;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteSlice;
@@ -17,6 +18,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.in.Toggl
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.UpdateNoteUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -195,6 +197,12 @@ class NotesEndpoint {
     @ExceptionHandler( { NoteNotFoundException.class, ChecklistItemNotFoundException.class } )
     ResponseEntity<Void> handleNotFound() {
         return ResponseEntity.notFound().build();
+    }
+
+    // Only reached when the note kept changing through every retry.
+    @ExceptionHandler( ConcurrentNoteChangeException.class )
+    ResponseEntity<Void> handleConflict() {
+        return ResponseEntity.status( HttpStatus.CONFLICT ).build();
     }
 
     record CreateNoteRequest( String title, String content, NoteType type, List<String> items ) {}

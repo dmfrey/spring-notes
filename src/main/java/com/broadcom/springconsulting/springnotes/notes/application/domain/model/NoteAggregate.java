@@ -36,9 +36,9 @@ public final class NoteAggregate {
     }
 
     // The single authoritative place a ChecklistUpdated delta gets applied to an item list -
-    // reused both here (event replay) and by item-CRUD services (re-hydrating after their own
-    // append to compute what to write to the read projection), so there's exactly one
-    // implementation of "what a given action does" to keep correct.
+    // used both to replay stored events and, through NoteHistory.append(), to work out what the
+    // read projection should hold after a new one, so there's exactly one implementation of
+    // "what a given action does" to keep correct.
     private static List<ChecklistItem> applyChecklistDelta( List<ChecklistItem> items, ChecklistUpdated event ) {
         return switch ( event.action() ) {
             case ITEM_ADDED -> {

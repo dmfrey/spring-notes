@@ -1,8 +1,9 @@
 package com.broadcom.springconsulting.springnotes.notes.adapter.out.persistence;
 
 import com.broadcom.springconsulting.springnotes.DataTestcontainersConfiguration;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteAggregate;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
@@ -23,6 +24,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJdbcTest
 @AutoConfigureTestDatabase( replace = AutoConfigureTestDatabase.Replace.NONE )
@@ -45,7 +47,7 @@ class NoteEventStoreAdapterTest {
     @Test
     void loadEvents_withNoEvents_returnsEmptyList() {
 
-        var events = adapter.loadEvents( UuidCreator.getTimeOrderedEpoch(), OWNER );
+        var events = adapter.loadEvents( UuidCreator.getTimeOrderedEpoch(), OWNER ).events();
 
         assertThat( events ).isEmpty();
 
@@ -57,9 +59,9 @@ class NoteEventStoreAdapterTest {
         var id = UuidCreator.getTimeOrderedEpoch();
         var event = new NoteCreated( id, OWNER, "My Title", "Some content", NoteType.TEXT, List.of(), Instant.now() );
 
-        adapter.append( event, OWNER );
+        adapter.append( event, OWNER, 0 );
 
-        var events = adapter.loadEvents( id, OWNER );
+        var events = adapter.loadEvents( id, OWNER ).events();
 
         assertThat( events ).containsExactly( event );
 
@@ -73,13 +75,39 @@ class NoteEventStoreAdapterTest {
         var updated = new NoteUpdated( id, "New Title", "New content", Instant.now() );
         var deleted = new NoteDeleted( id, Instant.now() );
 
-        adapter.append( created, OWNER );
-        adapter.append( updated, OWNER );
-        adapter.append( deleted, OWNER );
+        adapter.append( created, OWNER, 0 );
+        adapter.append( updated, OWNER, 1 );
+        adapter.append( deleted, OWNER, 2 );
 
-        var events = adapter.loadEvents( id, OWNER );
+        var events = adapter.loadEvents( id, OWNER ).events();
 
         assertThat( events ).containsExactly( created, updated, deleted );
+
+    }
+
+    @Test
+    void loadEvents_reportsTheVersionTheNextEventMustExpect() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+
+        assertThat( adapter.loadEvents( id, OWNER ).version() ).isEqualTo( NoteHistory.NEW_NOTE );
+
+        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
+        adapter.append( new NoteUpdated( id, "New Title", "New content", Instant.now() ), OWNER, 1 );
+
+        assertThat( adapter.loadEvents( id, OWNER ).version() ).isEqualTo( 2 );
+
+    }
+
+    @Test
+    void append_basedOnAnOutdatedVersion_isRejected() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
+        adapter.append( new NoteUpdated( id, "New Title", "New content", Instant.now() ), OWNER, 1 );
+
+        assertThatThrownBy( () -> adapter.append( new NoteUpdated( id, "Stale", "Stale", Instant.now() ), OWNER, 1 ) )
+                .isInstanceOf( ConcurrentNoteChangeException.class );
 
     }
 
@@ -91,10 +119,10 @@ class NoteEventStoreAdapterTest {
         var event1 = new NoteCreated( id1, OWNER, "Note 1", "Content 1", NoteType.TEXT, List.of(), Instant.now() );
         var event2 = new NoteCreated( id2, OWNER, "Note 2", "Content 2", NoteType.TEXT, List.of(), Instant.now() );
 
-        adapter.append( event1, OWNER );
-        adapter.append( event2, OWNER );
+        adapter.append( event1, OWNER, 0 );
+        adapter.append( event2, OWNER, 0 );
 
-        var events = adapter.loadEvents( id1, OWNER );
+        var events = adapter.loadEvents( id1, OWNER ).events();
 
         assertThat( events ).containsExactly( event1 );
 
@@ -104,9 +132,9 @@ class NoteEventStoreAdapterTest {
     void loadEvents_withMismatchedOwner_returnsEmptyList() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
-        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER );
+        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
 
-        var events = adapter.loadEvents( id, OTHER_OWNER );
+        var events = adapter.loadEvents( id, OTHER_OWNER ).events();
 
         assertThat( events ).isEmpty();
 
@@ -117,10 +145,10 @@ class NoteEventStoreAdapterTest {
 
         var id = UuidCreator.getTimeOrderedEpoch();
 
-        adapter.append( new NoteCreated( id, OWNER, "Original Title", "Original content", NoteType.TEXT, List.of(), Instant.now() ), OWNER );
-        adapter.append( new NoteUpdated( id, "Revised Title", "Revised content", Instant.now() ), OWNER );
+        adapter.append( new NoteCreated( id, OWNER, "Original Title", "Original content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
+        adapter.append( new NoteUpdated( id, "Revised Title", "Revised content", Instant.now() ), OWNER, 1 );
 
-        var note = NoteAggregate.hydrate( adapter.loadEvents( id, OWNER ) );
+        var note = adapter.loadEvents( id, OWNER ).note();
 
         assertThat( note ).contains( new Note( id, "Revised Title", "Revised content", NoteType.TEXT, List.of() ) );
 
@@ -131,10 +159,10 @@ class NoteEventStoreAdapterTest {
 
         var id = UuidCreator.getTimeOrderedEpoch();
 
-        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER );
-        adapter.append( new NoteDeleted( id, Instant.now() ), OWNER );
+        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
+        adapter.append( new NoteDeleted( id, Instant.now() ), OWNER, 1 );
 
-        var note = NoteAggregate.hydrate( adapter.loadEvents( id, OWNER ) );
+        var note = adapter.loadEvents( id, OWNER ).note();
 
         assertThat( note ).isEmpty();
 
@@ -145,7 +173,7 @@ class NoteEventStoreAdapterTest {
 
         var id = UuidCreator.getTimeOrderedEpoch();
         var event = new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() );
-        adapter.append( event, OWNER );
+        adapter.append( event, OWNER, 0 );
 
         var unpublished = adapter.loadUnpublished( 10 );
 
@@ -158,7 +186,7 @@ class NoteEventStoreAdapterTest {
     void loadUnpublished_respectsLimit() {
 
         for ( int i = 0; i < 5; i++ ) {
-            adapter.append( new NoteCreated( UuidCreator.getTimeOrderedEpoch(), OWNER, "Title " + i, "Content " + i, NoteType.TEXT, List.of(), Instant.now() ), OWNER );
+            adapter.append( new NoteCreated( UuidCreator.getTimeOrderedEpoch(), OWNER, "Title " + i, "Content " + i, NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
         }
 
         var unpublished = adapter.loadUnpublished( 3 );
@@ -171,7 +199,7 @@ class NoteEventStoreAdapterTest {
     void markPublished_excludesEventFromSubsequentLoadUnpublished() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
-        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER );
+        adapter.append( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ), OWNER, 0 );
         var eventId = adapter.loadUnpublished( 10 ).get( 0 ).eventId();
 
         adapter.markPublished( eventId );

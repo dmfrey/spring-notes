@@ -2,7 +2,6 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteAggregate;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.AddChecklistItemUseCase;
@@ -13,7 +12,6 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 
@@ -25,24 +23,25 @@ class AddChecklistItemService implements AddChecklistItemUseCase {
     private final LoadNoteEventsPort loadNoteEventsPort;
     private final AppendNoteEventPort appendNoteEventPort;
     private final UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort;
+    private final NoteChangeRetrier noteChangeRetrier;
 
-    AddChecklistItemService( LoadNoteEventsPort loadNoteEventsPort, AppendNoteEventPort appendNoteEventPort, UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort ) {
+    AddChecklistItemService( LoadNoteEventsPort loadNoteEventsPort, AppendNoteEventPort appendNoteEventPort, UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort, NoteChangeRetrier noteChangeRetrier ) {
         this.loadNoteEventsPort = loadNoteEventsPort;
         this.appendNoteEventPort = appendNoteEventPort;
         this.updateNoteItemsProjectionPort = updateNoteItemsProjectionPort;
+        this.noteChangeRetrier = noteChangeRetrier;
     }
 
     @Override
-    @Transactional
     public Note execute( AddChecklistItemCommand command ) {
         log.debug( "Adding checklist item to note {}", command.id() );
 
-        return ChecklistMutationSupport.withRetry( () -> {
+        return noteChangeRetrier.execute( () -> {
             // Ownership is enforced entirely by loadEvents' own WHERE aggregate_id = :id AND
             // owner = :owner - an empty result means "not found or not yours", and the two
             // cases are deliberately indistinguishable to the caller (NoteNotFoundException).
-            NoteAggregate.hydrate( loadNoteEventsPort.loadEvents( command.id(), command.owner() ) )
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+            var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
+            history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
             var event = new ChecklistUpdated(
                     command.id(), ChecklistAction.ITEM_ADDED,
@@ -50,9 +49,9 @@ class AddChecklistItemService implements AddChecklistItemUseCase {
                     Instant.now()
             );
 
-            appendNoteEventPort.append( event, command.owner() );
+            appendNoteEventPort.append( event, command.owner(), history.version() );
 
-            var updated = NoteAggregate.hydrate( loadNoteEventsPort.loadEvents( command.id(), command.owner() ) )
+            var updated = history.append( event ).note()
                     .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
             updateNoteItemsProjectionPort.updateItems( command.id(), updated.items(), command.owner(), event.occurredAt() );

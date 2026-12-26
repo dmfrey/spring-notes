@@ -3,7 +3,6 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItemNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteAggregate;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ToggleChecklistItemUseCase;
@@ -13,7 +12,6 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.out.Upda
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 
@@ -25,20 +23,22 @@ class ToggleChecklistItemService implements ToggleChecklistItemUseCase {
     private final LoadNoteEventsPort loadNoteEventsPort;
     private final AppendNoteEventPort appendNoteEventPort;
     private final UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort;
+    private final NoteChangeRetrier noteChangeRetrier;
 
-    ToggleChecklistItemService( LoadNoteEventsPort loadNoteEventsPort, AppendNoteEventPort appendNoteEventPort, UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort ) {
+    ToggleChecklistItemService( LoadNoteEventsPort loadNoteEventsPort, AppendNoteEventPort appendNoteEventPort, UpdateNoteItemsProjectionPort updateNoteItemsProjectionPort, NoteChangeRetrier noteChangeRetrier ) {
         this.loadNoteEventsPort = loadNoteEventsPort;
         this.appendNoteEventPort = appendNoteEventPort;
         this.updateNoteItemsProjectionPort = updateNoteItemsProjectionPort;
+        this.noteChangeRetrier = noteChangeRetrier;
     }
 
     @Override
-    @Transactional
     public Note execute( ToggleChecklistItemCommand command ) {
         log.debug( "Toggling checklist item {} on note {} to checked={}", command.itemId(), command.id(), command.checked() );
 
-        return ChecklistMutationSupport.withRetry( () -> {
-            var existing = NoteAggregate.hydrate( loadNoteEventsPort.loadEvents( command.id(), command.owner() ) )
+        return noteChangeRetrier.execute( () -> {
+            var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
+            var existing = history.note()
                     .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
             if ( existing.items().stream().noneMatch( item -> item.id().equals( command.itemId() ) ) ) {
@@ -51,9 +51,9 @@ class ToggleChecklistItemService implements ToggleChecklistItemUseCase {
                     Instant.now()
             );
 
-            appendNoteEventPort.append( event, command.owner() );
+            appendNoteEventPort.append( event, command.owner(), history.version() );
 
-            var updated = NoteAggregate.hydrate( loadNoteEventsPort.loadEvents( command.id(), command.owner() ) )
+            var updated = history.append( event ).note()
                     .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
             updateNoteItemsProjectionPort.updateItems( command.id(), updated.items(), command.owner(), event.occurredAt() );

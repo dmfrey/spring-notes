@@ -2,6 +2,7 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.CreateNoteUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
@@ -46,7 +47,8 @@ class CreateNoteService implements CreateNoteUseCase {
 
                     appendNoteEventPort.append(
                             new NoteCreated( note.id(), command.owner(), command.title(), command.content(), command.type(), items, Instant.now() ),
-                            command.owner()
+                            command.owner(),
+                            NoteHistory.NEW_NOTE
                     );
 
                     return note;

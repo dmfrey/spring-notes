@@ -33,11 +33,42 @@ class ArchitectureTest {
                     javaClass -> javaClass.getName().contains( "$$" ) || javaClass.getName().contains( "__" )
             );
 
+    private static final DescribedPredicate<JavaClass> USE_THE_RETRIER =
+            DescribedPredicate.describe(
+                    "use NoteChangeRetrier",
+                    javaClass -> javaClass.getDirectDependenciesFromSelf().stream()
+                            .anyMatch( dependency -> dependency.getTargetClass().getSimpleName().equals( "NoteChangeRetrier" ) )
+            );
+
     @ArchTest
     static final ArchRule domain_must_not_depend_on_adapters =
             noClasses().that().resideInAPackage( "..application.domain.." )
                     .should().dependOnClassesThat().resideInAPackage( "..adapter.." )
                     .because( "the domain is the center of the hexagon - it must have no idea adapters exist" );
+
+    // Jackson's annotations are the one exception: the event records are the stored JSON format.
+    @ArchTest
+    static final ArchRule domain_model_is_plain_java =
+            classes().that().resideInAPackage( "..application.domain.model.." )
+                    .should().onlyDependOnClassesThat().resideInAnyPackage(
+                            "java..", "..application.domain.model..", "com.fasterxml.jackson.annotation.." )
+                    .because( "the rules about notes must be readable and testable without Spring, a database or a mock" );
+
+    @ArchTest
+    static final ArchRule application_must_not_know_the_database =
+            noClasses().that().resideInAPackage( "..application.." )
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "org.springframework.dao..", "org.springframework.jdbc..", "org.springframework.data..",
+                            "org.postgresql..", "java.sql..", "javax.sql.." )
+                    .because( "output adapters translate database failures into domain exceptions (ConcurrentNoteChangeException), services never catch a database one" );
+
+    // On the whole annotation package, not just annotated methods: @Transactional works from the class
+    // and from the use case interface too.
+    @ArchTest
+    static final ArchRule retried_changes_must_not_open_their_own_transaction =
+            noClasses().that( USE_THE_RETRIER ).or().resideInAPackage( "..application.port.in.." )
+                    .should().dependOnClassesThat().resideInAPackage( "org.springframework.transaction.annotation.." )
+                    .because( "NoteChangeRetrier opens a new transaction per attempt - one opened around it would be aborted by the first conflict, and every retry with it" );
 
     @ArchTest
     static final ArchRule ports_must_not_depend_on_adapters =

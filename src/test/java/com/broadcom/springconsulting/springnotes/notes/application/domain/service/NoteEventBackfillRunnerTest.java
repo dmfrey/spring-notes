@@ -1,5 +1,6 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
@@ -66,7 +67,7 @@ class NoteEventBackfillRunnerTest {
 
         runner.run( null );
 
-        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( OWNER ) );
+        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( OWNER ), eq( NoteHistory.NEW_NOTE ) );
         assertThat( eventCaptor.getValue() ).isEqualTo( new NoteCreated( id, OWNER, "Title", "Content", NoteType.TEXT, List.of(), createdDate ) );
 
     }
@@ -82,7 +83,7 @@ class NoteEventBackfillRunnerTest {
         runner.run( null );
         var after = Instant.now();
 
-        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( OWNER ) );
+        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( OWNER ), eq( NoteHistory.NEW_NOTE ) );
         assertThat( eventCaptor.getValue().occurredAt() ).isBetween( before, after );
 
     }
@@ -99,7 +100,7 @@ class NoteEventBackfillRunnerTest {
 
         runner.run( null );
 
-        verify( appendNoteEventPort, times( 2 ) ).append( eventCaptor.capture(), eq( OWNER ) );
+        verify( appendNoteEventPort, times( 2 ) ).append( eventCaptor.capture(), eq( OWNER ), eq( NoteHistory.NEW_NOTE ) );
         assertThat( eventCaptor.getAllValues() )
                 .extracting( NoteCreated::noteId )
                 .containsExactly( id1, id2 );

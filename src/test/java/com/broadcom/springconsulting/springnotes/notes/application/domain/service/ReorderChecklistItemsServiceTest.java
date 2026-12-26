@@ -2,11 +2,11 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ReorderChecklistItemsUseCase.ReorderChecklistItemsCommand;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -19,6 +19,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -57,7 +59,7 @@ class ReorderChecklistItemsServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ReorderChecklistItemsService( loadNoteEventsPort, appendNoteEventPort, updateNoteItemsProjectionPort );
+        service = new ReorderChecklistItemsService( loadNoteEventsPort, appendNoteEventPort, updateNoteItemsProjectionPort, new NoteChangeRetrier( TransactionOperations.withoutTransaction() ) );
         noteId = UuidCreator.getTimeOrderedEpoch();
         item1 = new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false );
         item2 = new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Eggs", false );
@@ -67,17 +69,13 @@ class ReorderChecklistItemsServiceTest {
     void execute_withValidPermutation_appendsReorderEventAndReturnsNewOrder() {
 
         when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) )
-                .thenReturn( withItems( item1, item2 ) )
-                .thenReturn( List.of(
-                        withItems( item1, item2 ).get( 0 ),
-                        new ChecklistUpdated( noteId, ChecklistAction.ITEMS_REORDERED, null, null, null, List.of( item2.id(), item1.id() ), Instant.now() )
-                ) );
+                .thenReturn( withItems( item1, item2 ) );
 
         var result = service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item2.id(), item1.id() ) ) );
 
         assertThat( result.items() ).containsExactly( item2, item1 );
 
-        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEMS_REORDERED );
         assertThat( eventCaptor.getValue().orderedItemIds() ).containsExactly( item2.id(), item1.id() );
 
@@ -86,12 +84,12 @@ class ReorderChecklistItemsServiceTest {
     @Test
     void execute_whenNoteNotOwnedOrMissing_throwsNoteNotFoundException() {
 
-        when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) ).thenReturn( List.of() );
+        when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) ).thenReturn( new NoteHistory( NoteHistory.NEW_NOTE, List.of() ) );
 
         assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id() ) ) ) )
                 .isInstanceOf( NoteNotFoundException.class );
 
-        verify( appendNoteEventPort, never() ).append( any(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
 
     }
 
@@ -103,7 +101,7 @@ class ReorderChecklistItemsServiceTest {
         assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id() ) ) ) )
                 .isInstanceOf( IllegalArgumentException.class );
 
-        verify( appendNoteEventPort, never() ).append( any(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
 
     }
 
@@ -117,12 +115,12 @@ class ReorderChecklistItemsServiceTest {
         assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id(), foreignId ) ) ) )
                 .isInstanceOf( IllegalArgumentException.class );
 
-        verify( appendNoteEventPort, never() ).append( any(), eq( TEST_OWNER ) );
+        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
 
     }
 
-    private List<NoteEvent> withItems( ChecklistItem... items ) {
-        return List.of( new NoteCreated( noteId, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of( items ), Instant.now() ) );
+    private NoteHistory withItems( ChecklistItem... items ) {
+        return new NoteHistory( 1, List.of( new NoteCreated( noteId, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of( items ), Instant.now() ) ) );
     }
 
 }
