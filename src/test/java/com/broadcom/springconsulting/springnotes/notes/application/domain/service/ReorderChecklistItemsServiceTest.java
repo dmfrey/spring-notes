@@ -78,6 +78,7 @@ class ReorderChecklistItemsServiceTest {
         verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEMS_REORDERED );
         assertThat( eventCaptor.getValue().orderedItemIds() ).containsExactly( item2.id(), item1.id() );
+        verify( updateNoteItemsProjectionPort ).updateItems( noteId, result.items(), TEST_OWNER, eventCaptor.getValue().occurredAt() );
 
     }
 

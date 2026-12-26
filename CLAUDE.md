@@ -100,7 +100,7 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 
 **Domain Model** (`application/domain/model/`):
 - Immutable Java Records that hold the rules. `Note`'s decision methods (`create`, `edit`, `addItem`, ...) check the rules and return a `NoteEvent` or throw; `apply` and `replay` turn events into state and check nothing, so notes stored before a rule existed still load. Commands carry no rules.
-- Only the model creates events. `ArchitectureTest` enforces this.
+- Only the model creates events, except `NoteEventBackfillRunner`, which records notes that already exist. `ArchitectureTest` enforces this.
 - `Note` is also the API's JSON, so don't give it a public `getX()` or `isX()` method: Jackson would add it as a field.
 - Named after the real-world concept, singular, no suffix (e.g., `Note` not `NoteModel`)
 - Plain Java: no Spring, database or Micrometer types (Jackson annotations are allowed, because the events are the stored JSON). Its tests are plain Java too, with no Spring, Mockito or Testcontainers. `ArchitectureTest` and `DomainTestsArchitectureTest` enforce both.

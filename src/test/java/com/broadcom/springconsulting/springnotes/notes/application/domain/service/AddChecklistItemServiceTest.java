@@ -75,7 +75,7 @@ class AddChecklistItemServiceTest {
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEM_ADDED );
         assertThat( eventCaptor.getValue().text() ).isEqualTo( "Milk" );
 
-        verify( updateNoteItemsProjectionPort ).updateItems( eq( id ), any(), eq( TEST_OWNER ), any() );
+        verify( updateNoteItemsProjectionPort ).updateItems( id, result.items(), TEST_OWNER, eventCaptor.getValue().occurredAt() );
 
     }
 

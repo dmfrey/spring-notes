@@ -184,4 +184,20 @@ class NoteReplayTest {
 
     }
 
+    // Overlapping changes could store this before each event named the version it was decided on.
+    @Test
+    void replay_withAnEventAfterADelete_staysDeleted() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+
+        var result = Note.replay( List.of(
+                new NoteCreated( id, TEST_OWNER, "Title", "Content", NoteType.TEXT, List.of(), Instant.now() ),
+                new NoteDeleted( id, Instant.now() ),
+                new NoteUpdated( id, "New Title", "New content", Instant.now() )
+        ) );
+
+        assertThat( result ).isEmpty();
+
+    }
+
 }
