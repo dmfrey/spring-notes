@@ -97,7 +97,9 @@ class AddChecklistItemServiceTest {
 
         var id = UuidCreator.getTimeOrderedEpoch();
         var stale = listNoteEvents( id );
-        var current = stale.append( new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, UuidCreator.getTimeOrderedEpoch(), "Eggs", null, null, Instant.now() ) );
+        var current = new NoteHistory( 2, List.of(
+                stale.events().getFirst(),
+                new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, UuidCreator.getTimeOrderedEpoch(), "Eggs", null, null, Instant.now() ) ) );
         when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( stale ).thenReturn( current );
 
         doThrow( new ConcurrentNoteChangeException( id, stale.version(), null ) )

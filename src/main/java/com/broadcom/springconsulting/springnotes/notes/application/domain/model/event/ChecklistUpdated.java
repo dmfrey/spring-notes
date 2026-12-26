@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-// A delta, not a full item-list snapshot - hydrate() applies this onto whatever state resulted
+// A delta, not a full item-list snapshot - Note.apply() puts this onto whatever state resulted
 // from folding all prior events, never onto a client-read copy, so two concurrent item
 // mutations (e.g. one tab adding an item, another toggling a different one) can never silently
 // clobber each other regardless of append order. Only the field(s) relevant to `action` are

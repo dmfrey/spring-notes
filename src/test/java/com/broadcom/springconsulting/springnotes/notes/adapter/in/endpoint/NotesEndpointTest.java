@@ -193,21 +193,9 @@ class NotesEndpointTest {
     }
 
     @Test
-    void createNote_withBlankContent_returnsBadRequest() throws Exception {
+    void createNote_whenRefusedByTheDomain_returnsBadRequest() throws Exception {
 
-        mockMvc.perform( post( "/notes" )
-                        .header( "API-Version", "1" )
-                        .contentType( MediaType.APPLICATION_JSON )
-                        .content( """
-                                {"title":"My Title","content":""}
-                                """ )
-                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isBadRequest() );
-
-    }
-
-    @Test
-    void createNote_withBlankTitle_returnsBadRequest() throws Exception {
+        when( createNoteUseCase.execute( any() ) ).thenThrow( new IllegalArgumentException( "title must not be blank" ) );
 
         mockMvc.perform( post( "/notes" )
                         .header( "API-Version", "1" )
@@ -326,7 +314,9 @@ class NotesEndpointTest {
     }
 
     @Test
-    void updateNote_withBlankTitle_returnsBadRequest() throws Exception {
+    void updateNote_whenRefusedByTheDomain_returnsBadRequest() throws Exception {
+
+        when( updateNoteUseCase.execute( any() ) ).thenThrow( new IllegalArgumentException( "title must not be blank" ) );
 
         UUID noteId = UuidCreator.getTimeOrderedEpoch();
 
@@ -335,22 +325,6 @@ class NotesEndpointTest {
                         .contentType( MediaType.APPLICATION_JSON )
                         .content( """
                                 {"title":"","content":"New content"}
-                                """ )
-                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isBadRequest() );
-
-    }
-
-    @Test
-    void updateNote_withBlankContent_returnsBadRequest() throws Exception {
-
-        UUID noteId = UuidCreator.getTimeOrderedEpoch();
-
-        mockMvc.perform( put( "/notes/{id}", noteId )
-                        .header( "API-Version", "1" )
-                        .contentType( MediaType.APPLICATION_JSON )
-                        .content( """
-                                {"title":"New Title","content":""}
                                 """ )
                         .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
                 .andExpect( status().isBadRequest() );

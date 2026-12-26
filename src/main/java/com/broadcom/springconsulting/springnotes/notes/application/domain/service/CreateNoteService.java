@@ -3,7 +3,6 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteHistory;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.CreateNoteUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.SaveNotePort;
@@ -43,13 +42,11 @@ class CreateNoteService implements CreateNoteUseCase {
                             .map( text -> new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), text, false ) )
                             .toList();
 
-                    var note = saveNotePort.saveNote( command.owner(), command.title(), command.content(), command.type(), items );
+                    var event = Note.create( UuidCreator.getTimeOrderedEpoch(), command.owner(), command.title(), command.content(), command.type(), items, Instant.now() );
+                    var note = Note.from( event );
 
-                    appendNoteEventPort.append(
-                            new NoteCreated( note.id(), command.owner(), command.title(), command.content(), command.type(), items, Instant.now() ),
-                            command.owner(),
-                            NoteHistory.NEW_NOTE
-                    );
+                    saveNotePort.saveNote( note, command.owner() );
+                    appendNoteEventPort.append( event, command.owner(), NoteHistory.NEW_NOTE );
 
                     return note;
                 } );

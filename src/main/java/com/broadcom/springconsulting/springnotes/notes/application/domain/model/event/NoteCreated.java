@@ -18,7 +18,7 @@ public record NoteCreated( UUID noteId, String owner, String title, String conte
 
     // type/items are absent on NoteCreated JSON persisted before this field existed - Jackson
     // binds them null on replay of those older events, and this constructor runs on every such
-    // deserialization, so every consumer of a hydrated NoteCreated can treat both as non-null.
+    // deserialization, so every consumer of a replayed NoteCreated can treat both as non-null.
     public NoteCreated {
         type = type == null ? NoteType.TEXT : type;
         items = items == null ? List.of() : items;

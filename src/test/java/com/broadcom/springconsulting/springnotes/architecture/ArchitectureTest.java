@@ -7,6 +7,9 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
+import static com.tngtech.archunit.core.domain.JavaAccess.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -53,6 +56,14 @@ class ArchitectureTest {
                     .should().onlyDependOnClassesThat().resideInAnyPackage(
                             "java..", "..application.domain.model..", "com.fasterxml.jackson.annotation.." )
                     .because( "the rules about notes must be readable and testable without Spring, a database or a mock" );
+
+    // The backfill is the exception: it records notes that already existed, so nothing is being decided.
+    @ArchTest
+    static final ArchRule only_the_domain_model_creates_events =
+            noClasses().that().resideOutsideOfPackage( "..application.domain.model.." )
+                    .and().doNotHaveSimpleName( "NoteEventBackfillRunner" )
+                    .should().callConstructorWhere( target( owner( resideInAPackage( "..application.domain.model.event.." ) ) ) )
+                    .because( "an event is the outcome of a rule being checked - services ask Note for it, they never write one themselves" );
 
     @ArchTest
     static final ArchRule application_must_not_know_the_database =

@@ -105,20 +105,6 @@ class ReorderChecklistItemsServiceTest {
 
     }
 
-    @Test
-    void execute_withForeignItemId_throwsIllegalArgumentExceptionAndDoesNotAppend() {
-
-        when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) ).thenReturn( withItems( item1, item2 ) );
-
-        var foreignId = UuidCreator.getTimeOrderedEpoch();
-
-        assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id(), foreignId ) ) ) )
-                .isInstanceOf( IllegalArgumentException.class );
-
-        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
-
-    }
-
     private NoteHistory withItems( ChecklistItem... items ) {
         return new NoteHistory( 1, List.of( new NoteCreated( noteId, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of( items ), Instant.now() ) ) );
     }
