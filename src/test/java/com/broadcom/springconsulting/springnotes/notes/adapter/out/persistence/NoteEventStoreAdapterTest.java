@@ -141,7 +141,7 @@ class NoteEventStoreAdapterTest {
     }
 
     @Test
-    void hydrate_ofLoadedEvents_reconstructsCurrentState() {
+    void note_ofLoadedEvents_reconstructsCurrentState() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
 
@@ -155,7 +155,7 @@ class NoteEventStoreAdapterTest {
     }
 
     @Test
-    void hydrate_ofLoadedEventsAfterDeletion_isEmpty() {
+    void note_ofLoadedEventsAfterDeletion_isEmpty() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
 

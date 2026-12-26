@@ -1,7 +1,9 @@
 package com.broadcom.springconsulting.springnotes.architecture;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -53,6 +55,22 @@ class ArchitectureTest {
                     .should().onlyDependOnClassesThat().resideInAnyPackage(
                             "java..", "..application.domain.model..", "com.fasterxml.jackson.annotation.." )
                     .because( "the rules about notes must be readable and testable without Spring, a database or a mock" );
+
+    // Any access to a constructor, so that a reference (NoteUpdated::new) counts as well as a call.
+    private static final DescribedPredicate<JavaAccess<?>> CONSTRUCT_AN_EVENT =
+            DescribedPredicate.describe(
+                    "constructs an event",
+                    access -> access.getTarget().getName().equals( JavaConstructor.CONSTRUCTOR_NAME )
+                            && access.getTargetOwner().getPackageName().endsWith( ".application.domain.model.event" )
+            );
+
+    // The backfill is the exception: it records notes that already existed, so nothing is being decided.
+    @ArchTest
+    static final ArchRule only_the_domain_model_creates_events =
+            noClasses().that().resideOutsideOfPackage( "..application.domain.model.." )
+                    .and().doNotHaveFullyQualifiedName( "com.broadcom.springconsulting.springnotes.notes.application.domain.service.NoteEventBackfillRunner" )
+                    .should().accessTargetWhere( CONSTRUCT_AN_EVENT )
+                    .because( "an event is the outcome of a rule being checked - services ask Note for it, they never write one themselves" );
 
     @ArchTest
     static final ArchRule application_must_not_know_the_database =

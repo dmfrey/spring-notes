@@ -4,7 +4,6 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteDetails;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteSlice;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.DeleteNotePort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteDetailsPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesMissingEventsPort;
@@ -12,7 +11,6 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.out.Load
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.SaveNotePort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteItemsProjectionPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteProjectionPort;
-import com.github.f4b6a3.uuid.UuidCreator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -71,17 +69,14 @@ class NotesPersistenceAdapter implements LoadNotesPort, SaveNotePort, DeleteNote
     }
 
     @Override
-    public Note saveNote( String owner, String title, String content, NoteType type, List<ChecklistItem> items ) {
-        log.debug( "Saving note for owner {}", owner );
+    public void saveNote( Note note, String owner ) {
+        log.debug( "Saving note {} for owner {}", note.id(), owner );
 
-        var entity = new NoteEntity( UuidCreator.getTimeOrderedEpoch(), title, content, type, owner, null, null, null, null );
-        var saved = notesRepository.save( entity );
+        notesRepository.save( new NoteEntity( note.id(), note.title(), note.content(), note.type(), owner, null, null, null, null ) );
 
-        if ( !items.isEmpty() ) {
-            writeItems( saved.id(), items );
+        if ( !note.items().isEmpty() ) {
+            writeItems( note.id(), note.items() );
         }
-
-        return new Note( saved.id(), saved.title(), saved.content(), saved.type(), items );
     }
 
     @Override

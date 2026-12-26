@@ -1,10 +1,7 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItemNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ToggleChecklistItemUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -38,24 +35,12 @@ class ToggleChecklistItemService implements ToggleChecklistItemUseCase {
 
         return noteChangeRetrier.execute( () -> {
             var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
-            var existing = history.note()
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+            var note = history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
-            if ( existing.items().stream().noneMatch( item -> item.id().equals( command.itemId() ) ) ) {
-                throw new ChecklistItemNotFoundException( command.id(), command.itemId() );
-            }
-
-            var event = new ChecklistUpdated(
-                    command.id(), ChecklistAction.ITEM_TOGGLED,
-                    command.itemId(), null, command.checked(), null,
-                    Instant.now()
-            );
-
+            var event = note.setItemChecked( command.itemId(), command.checked(), Instant.now() );
             appendNoteEventPort.append( event, command.owner(), history.version() );
 
-            var updated = history.append( event ).note()
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
-
+            var updated = note.apply( event );
             updateNoteItemsProjectionPort.updateItems( command.id(), updated.items(), command.owner(), event.occurredAt() );
 
             return updated;

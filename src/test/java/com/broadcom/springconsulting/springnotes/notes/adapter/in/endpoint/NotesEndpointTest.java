@@ -26,6 +26,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -43,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -193,21 +195,9 @@ class NotesEndpointTest {
     }
 
     @Test
-    void createNote_withBlankContent_returnsBadRequest() throws Exception {
+    void createNote_whenRefusedByTheDomain_returnsBadRequest() throws Exception {
 
-        mockMvc.perform( post( "/notes" )
-                        .header( "API-Version", "1" )
-                        .contentType( MediaType.APPLICATION_JSON )
-                        .content( """
-                                {"title":"My Title","content":""}
-                                """ )
-                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isBadRequest() );
-
-    }
-
-    @Test
-    void createNote_withBlankTitle_returnsBadRequest() throws Exception {
+        when( createNoteUseCase.execute( any() ) ).thenThrow( new IllegalArgumentException( "title must not be blank" ) );
 
         mockMvc.perform( post( "/notes" )
                         .header( "API-Version", "1" )
@@ -326,7 +316,9 @@ class NotesEndpointTest {
     }
 
     @Test
-    void updateNote_withBlankTitle_returnsBadRequest() throws Exception {
+    void updateNote_whenRefusedByTheDomain_returnsBadRequest() throws Exception {
+
+        when( updateNoteUseCase.execute( any() ) ).thenThrow( new IllegalArgumentException( "title must not be blank" ) );
 
         UUID noteId = UuidCreator.getTimeOrderedEpoch();
 
@@ -335,22 +327,6 @@ class NotesEndpointTest {
                         .contentType( MediaType.APPLICATION_JSON )
                         .content( """
                                 {"title":"","content":"New content"}
-                                """ )
-                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isBadRequest() );
-
-    }
-
-    @Test
-    void updateNote_withBlankContent_returnsBadRequest() throws Exception {
-
-        UUID noteId = UuidCreator.getTimeOrderedEpoch();
-
-        mockMvc.perform( put( "/notes/{id}", noteId )
-                        .header( "API-Version", "1" )
-                        .contentType( MediaType.APPLICATION_JSON )
-                        .content( """
-                                {"title":"New Title","content":""}
                                 """ )
                         .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
                 .andExpect( status().isBadRequest() );
@@ -501,6 +477,28 @@ class NotesEndpointTest {
                 .andExpect( status().isOk() );
 
         verify( toggleChecklistItemUseCase ).execute( new ToggleChecklistItemUseCase.ToggleChecklistItemCommand( noteId, TEST_SUBJECT, itemId, true ) );
+
+    }
+
+    // Note is serialized as is, so a getter-like method added to it would show up here as a new field.
+    @Test
+    void aNote_isExactlyThisJson() throws Exception {
+
+        UUID noteId = UuidCreator.getTimeOrderedEpoch();
+        UUID itemId = UuidCreator.getTimeOrderedEpoch();
+        when( addChecklistItemUseCase.execute( any() ) )
+                .thenReturn( new Note( noteId, "Groceries", null, NoteType.LIST, List.of( new ChecklistItem( itemId, "Milk", false ) ) ) );
+
+        mockMvc.perform( post( "/notes/{id}/items", noteId )
+                        .header( "API-Version", "1" )
+                        .contentType( MediaType.APPLICATION_JSON )
+                        .content( """
+                                {"text":"Milk"}
+                                """ )
+                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
+                .andExpect( content().json( """
+                        {"id":"%s","title":"Groceries","content":null,"type":"LIST","items":[{"id":"%s","text":"Milk","checked":false}]}
+                        """.formatted( noteId, itemId ), JsonCompareMode.STRICT ) );
 
     }
 

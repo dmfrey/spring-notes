@@ -9,12 +9,6 @@ public interface ReorderChecklistItemsUseCase {
 
     Note execute( ReorderChecklistItemsCommand command );
 
-    record ReorderChecklistItemsCommand( UUID id, String owner, List<UUID> orderedItemIds ) {
-
-        public ReorderChecklistItemsCommand {
-            if ( orderedItemIds == null || orderedItemIds.isEmpty() ) throw new IllegalArgumentException( "orderedItemIds must not be empty" );
-        }
-
-    }
+    record ReorderChecklistItemsCommand( UUID id, String owner, List<UUID> orderedItemIds ) {}
 
 }

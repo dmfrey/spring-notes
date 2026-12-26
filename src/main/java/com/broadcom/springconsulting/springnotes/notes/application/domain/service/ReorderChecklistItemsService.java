@@ -1,10 +1,7 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ReorderChecklistItemsUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -14,10 +11,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 class ReorderChecklistItemsService implements ReorderChecklistItemsUseCase {
@@ -42,37 +35,16 @@ class ReorderChecklistItemsService implements ReorderChecklistItemsUseCase {
 
         return noteChangeRetrier.execute( () -> {
             var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
-            var existing = history.note()
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+            var note = history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
-            validatePermutation( existing.items(), command.orderedItemIds() );
-
-            var event = new ChecklistUpdated(
-                    command.id(), ChecklistAction.ITEMS_REORDERED,
-                    null, null, null, command.orderedItemIds(),
-                    Instant.now()
-            );
-
+            var event = note.reorderItems( command.orderedItemIds(), Instant.now() );
             appendNoteEventPort.append( event, command.owner(), history.version() );
 
-            var updated = history.append( event ).note()
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
-
+            var updated = note.apply( event );
             updateNoteItemsProjectionPort.updateItems( command.id(), updated.items(), command.owner(), event.occurredAt() );
 
             return updated;
         } );
-    }
-
-    // Must be exactly a permutation of the note's current item ids - a subset would silently
-    // drop items from the next snapshot, and a foreign id would inject garbage.
-    private static void validatePermutation( List<ChecklistItem> currentItems, List<UUID> orderedItemIds ) {
-        Set<UUID> currentIds = currentItems.stream().map( ChecklistItem::id ).collect( Collectors.toSet() );
-        Set<UUID> requestedIds = Set.copyOf( orderedItemIds );
-
-        if ( orderedItemIds.size() != currentItems.size() || !currentIds.equals( requestedIds ) ) {
-            throw new IllegalArgumentException( "orderedItemIds must be exactly a permutation of the note's current item ids" );
-        }
     }
 
 }

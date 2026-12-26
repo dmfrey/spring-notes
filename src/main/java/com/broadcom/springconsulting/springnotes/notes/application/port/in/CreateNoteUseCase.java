@@ -11,17 +11,9 @@ public interface CreateNoteUseCase {
 
     record CreateNoteCommand( String owner, String title, String content, NoteType type, List<String> items ) {
 
+        // Fills in what the caller may leave out. Whether the result is a valid note is Note's decision.
         public CreateNoteCommand {
-            if ( title == null || title.isBlank() ) throw new IllegalArgumentException( "title must not be blank" );
-
             type = type == null ? NoteType.TEXT : type;
-
-            if ( type == NoteType.TEXT ) {
-                if ( content == null || content.isBlank() ) throw new IllegalArgumentException( "content must not be blank" );
-            } else {
-                if ( items == null || items.isEmpty() ) throw new IllegalArgumentException( "items must not be empty" );
-            }
-
             items = items == null ? List.of() : items;
         }
 
