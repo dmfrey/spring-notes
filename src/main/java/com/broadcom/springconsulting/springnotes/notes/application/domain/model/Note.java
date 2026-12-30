@@ -23,8 +23,6 @@ import java.util.stream.Stream;
  * <p>
  * {@code apply} and the constructor check nothing, on purpose: a stored event has already happened, so
  * a note must still load if it was stored before a rule existed.
- * <p>
- * This record is also the API's JSON, so a public method named like a getter would add a field to it.
  */
 public record Note( UUID id, String title, String content, NoteType type, List<ChecklistItem> items ) {
 

@@ -480,7 +480,6 @@ class NotesEndpointTest {
 
     }
 
-    // Note is serialized as is, so a getter-like method added to it would show up here as a new field.
     @Test
     void aNote_isExactlyThisJson() throws Exception {
 
@@ -499,6 +498,34 @@ class NotesEndpointTest {
                 .andExpect( content().json( """
                         {"id":"%s","title":"Groceries","content":null,"type":"LIST","items":[{"id":"%s","text":"Milk","checked":false}]}
                         """.formatted( noteId, itemId ), JsonCompareMode.STRICT ) );
+
+    }
+
+    @Test
+    void aPageOfNotes_isExactlyThisJson() throws Exception {
+
+        UUID noteId = UuidCreator.getTimeOrderedEpoch();
+        UUID itemId = UuidCreator.getTimeOrderedEpoch();
+        UUID nextCursor = UuidCreator.getTimeOrderedEpoch();
+        var notes = List.of( new Note( noteId, "Groceries", null, NoteType.LIST, List.of( new ChecklistItem( itemId, "Milk", true ) ) ) );
+        when( loadNotesUseCase.execute( any() ) )
+                .thenReturn( new NoteSlice( notes, nextCursor ) )
+                .thenReturn( new NoteSlice( notes, null ) );
+
+        var note = """
+                {"id":"%s","title":"Groceries","content":null,"type":"LIST","items":[{"id":"%s","text":"Milk","checked":true}]}
+                """.formatted( noteId, itemId );
+        var request = get( "/notes" )
+                .header( "API-Version", "1" )
+                .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) );
+
+        mockMvc.perform( request ).andExpect( content().json( """
+                {"notes":[%s],"nextCursor":"%s"}
+                """.formatted( note, nextCursor ), JsonCompareMode.STRICT ) );
+        // The last page leaves nextCursor out, while an empty content is still there as null.
+        mockMvc.perform( request ).andExpect( content().json( """
+                {"notes":[%s]}
+                """.formatted( note ), JsonCompareMode.STRICT ) );
 
     }
 
