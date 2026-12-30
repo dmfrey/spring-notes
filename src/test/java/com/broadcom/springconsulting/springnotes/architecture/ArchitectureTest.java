@@ -10,6 +10,8 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
@@ -65,13 +67,16 @@ class ArchitectureTest {
                     .should().dependOnClassesThat().resideInAPackage( "com.fasterxml.jackson.." )
                     .because( "how a note looks to API callers is decided by the endpoint's response records" );
 
-    // Looks inside generics, so ResponseEntity<Note> and List<Note> count too. Enums are only names, and
-    // an event's JSON is already a fixed format because it is stored and published.
+    // Looks inside generics, so ResponseEntity<Note> and List<Note> count too, but it can't see what is
+    // behind Object or ResponseEntity<?>. A port's type counts because it can hold a domain type. Enums
+    // are only names, and an event's JSON is already a fixed format because it is stored and published.
     private static final DescribedPredicate<JavaMethod> RETURN_A_DOMAIN_TYPE =
             DescribedPredicate.describe(
-                    "return a domain type",
+                    "return a type from the domain model or a port",
                     method -> method.getReturnType().getAllInvolvedRawTypes().stream()
-                            .anyMatch( type -> type.getPackageName().endsWith( ".application.domain.model" ) && !type.isEnum() )
+                            .anyMatch( resideInAnyPackage( "..application.domain.model..", "..application.port.." )
+                                    .and( resideOutsideOfPackage( "..application.domain.model.event.." ) )
+                                    .and( type -> !type.isEnum() ) )
             );
 
     // On every method, so that it covers what a response record contains as well as what an endpoint returns.

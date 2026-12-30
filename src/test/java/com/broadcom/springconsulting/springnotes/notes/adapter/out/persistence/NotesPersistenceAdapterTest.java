@@ -385,6 +385,18 @@ class NotesPersistenceAdapterTest {
 
     }
 
+    @Test
+    void anOldRowWithANullItem_loadsWithoutIt() {
+
+        var items = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
+        var saved = save( OWNER, "Groceries", null, NoteType.LIST, items );
+        jdbcTemplate.update( "UPDATE notes SET items = items || '[null]'::jsonb WHERE id = ?", saved.id() );
+
+        assertThat( adapter.loadNotes( OWNER, null, 25 ).notes() ).containsExactly( saved );
+        assertThat( adapter.loadById( saved.id() ).orElseThrow().items() ).isEqualTo( items );
+
+    }
+
     private Note save( String owner, String title, String content, NoteType type, List<ChecklistItem> items ) {
         var note = new Note( UuidCreator.getTimeOrderedEpoch(), title, content, type, items );
         adapter.saveNote( note, owner );

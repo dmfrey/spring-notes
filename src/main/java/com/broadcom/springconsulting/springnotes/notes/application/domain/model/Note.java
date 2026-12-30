@@ -9,6 +9,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -135,9 +136,10 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
             case ITEM_TOGGLED -> items.stream()
                     .map( item -> item.id().equals( event.itemId() ) ? new ChecklistItem( item.id(), item.text(), event.checked() ) : item )
                     .toList();
+            // An old reorder can name an item that a change stored just before it had removed.
             case ITEMS_REORDERED -> {
                 var byId = items.stream().collect( Collectors.toMap( ChecklistItem::id, item -> item ) );
-                yield event.orderedItemIds().stream().map( byId::get ).toList();
+                yield event.orderedItemIds().stream().map( byId::get ).filter( Objects::nonNull ).toList();
             }
         };
 

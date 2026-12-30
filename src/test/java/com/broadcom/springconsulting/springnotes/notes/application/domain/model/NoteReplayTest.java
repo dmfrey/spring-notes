@@ -186,6 +186,24 @@ class NoteReplayTest {
 
     // Overlapping changes could store this before each event named the version it was decided on.
     @Test
+    void replay_withAReorderNamingARemovedItem_leavesItOut() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+        var milk = new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false );
+        var eggs = new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Eggs", false );
+
+        var result = Note.replay( List.of(
+                new NoteCreated( id, TEST_OWNER, "Groceries", null, NoteType.LIST, List.of( milk, eggs ), Instant.now() ),
+                new ChecklistUpdated( id, ChecklistAction.ITEM_REMOVED, milk.id(), null, null, null, Instant.now() ),
+                new ChecklistUpdated( id, ChecklistAction.ITEMS_REORDERED, null, null, null, List.of( eggs.id(), milk.id() ), Instant.now() )
+        ) );
+
+        assertThat( result ).contains( new Note( id, "Groceries", null, NoteType.LIST, List.of( eggs ) ) );
+
+    }
+
+    // Overlapping changes could store this before each event named the version it was decided on.
+    @Test
     void replay_withAnEventAfterADelete_staysDeleted() {
 
         var id = UuidCreator.getTimeOrderedEpoch();

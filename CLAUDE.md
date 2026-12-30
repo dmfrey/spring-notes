@@ -107,7 +107,7 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 
 **Input Adapters** (`adapter/in/`):
 - Thin — delegate all work to input port interfaces; contain no business logic
-- Return response records (e.g. `NoteResponse`), never a domain type, so that changing the domain can't change the API's JSON. Enums and events are the exceptions. `ArchitectureTest` enforces this.
+- Return response records (e.g. `NoteResponse`), never a domain type, so that adding to the domain can't change the API's JSON. Enums and events are returned as they are, so their names and fields are part of the API. `ArchitectureTest` enforces this for declared return types; it can't see behind `Object` or `ResponseEntity<?>`.
 - Current type: `endpoint` (REST via Spring MVC)
 
 **Output Adapters** (`adapter/out/`):
