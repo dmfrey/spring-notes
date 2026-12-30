@@ -28,27 +28,41 @@ import java.util.stream.Stream;
  */
 public record Note( UUID id, String title, String content, NoteType type, List<ChecklistItem> items ) {
 
-    public static NoteCreated create( UUID id, String owner, String title, String content, NoteType type, List<ChecklistItem> items, Instant now ) {
-        requireText( title, "title" );
+    // What the read table's title column holds. Longer titles would fail there, after the rules had said yes.
+    static final int MAX_TITLE_LENGTH = 255;
 
-        if ( type == NoteType.TEXT ) {
-            requireText( content, "content" );
-        } else if ( items.isEmpty() ) {
+    public static NoteCreated create( UUID id, String owner, String title, String content, NoteType type, List<ChecklistItem> items, Instant now ) {
+        requireTitle( title );
+        requireContent( content, type );
+
+        if ( type == NoteType.TEXT && !items.isEmpty() ) {
+            throw new IllegalArgumentException( "items are only allowed on a checklist" );
+        }
+
+        if ( type == NoteType.LIST && items.isEmpty() ) {
             throw new IllegalArgumentException( "items must not be empty" );
         }
+
+        items.forEach( item -> requireText( item.text(), "item text" ) );
 
         return new NoteCreated( id, owner, title, content, type, items, now );
     }
 
     public NoteUpdated edit( String newTitle, String newContent, Instant now ) {
-        requireText( newTitle, "title" );
-        requireText( newContent, "content" );
+        requireTitle( newTitle );
+        requireContent( newContent, type );
 
         return new NoteUpdated( id, newTitle, newContent, now );
     }
 
+    // Only adding asks for a checklist. A text note stored with items, from before that was refused, can
+    // still have them removed.
     public ChecklistUpdated addItem( UUID itemId, String text, Instant now ) {
-        requireText( text, "text" );
+        if ( type != NoteType.LIST ) {
+            throw new IllegalArgumentException( "items are only allowed on a checklist" );
+        }
+
+        requireText( text, "item text" );
 
         return new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, itemId, text, null, null, now );
     }
@@ -134,6 +148,22 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
     private void requireItem( UUID itemId ) {
         if ( items.stream().noneMatch( item -> item.id().equals( itemId ) ) ) {
             throw new ChecklistItemNotFoundException( id, itemId );
+        }
+    }
+
+    private static void requireTitle( String title ) {
+        requireText( title, "title" );
+
+        // Counted the way Postgres counts, so an emoji is one character and not two.
+        if ( title.codePointCount( 0, title.length() ) > MAX_TITLE_LENGTH ) {
+            throw new IllegalArgumentException( "title must not be longer than " + MAX_TITLE_LENGTH + " characters" );
+        }
+    }
+
+    // A checklist says what it has to say in its items, so its content is optional.
+    private static void requireContent( String content, NoteType type ) {
+        if ( type == NoteType.TEXT ) {
+            requireText( content, "content" );
         }
     }
 

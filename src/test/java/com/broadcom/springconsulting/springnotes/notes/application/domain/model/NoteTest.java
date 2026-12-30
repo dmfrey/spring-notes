@@ -70,6 +70,37 @@ class NoteTest {
     }
 
     @Test
+    void create_aTextNoteWithItems_isRefused() {
+
+        assertRefused( () -> Note.create( id, OWNER, "Title", "Content", NoteType.TEXT, List.of( milk ), NOW ), "only allowed on a checklist" );
+
+    }
+
+    @Test
+    void create_aChecklistWithABlankItem_isRefused() {
+
+        assertRefused( () -> Note.create( id, OWNER, "Groceries", null, NoteType.LIST, List.of( milk, item( "  " ) ), NOW ), "item text" );
+        assertRefused( () -> Note.create( id, OWNER, "Groceries", null, NoteType.LIST, List.of( milk, item( null ) ), NOW ), "item text" );
+
+    }
+
+    @Test
+    void aTitle_mayHave255Characters_andNoMore() {
+
+        var longest = "x".repeat( 255 );
+        var longestInEmoji = "\uD83D\uDCDD".repeat( 255 );
+
+        assertThat( Note.create( id, OWNER, longest, "Content", NoteType.TEXT, List.of(), NOW ).title() ).isEqualTo( longest );
+        assertThat( Note.create( id, OWNER, longestInEmoji, "Content", NoteType.TEXT, List.of(), NOW ).title() ).isEqualTo( longestInEmoji );
+        assertThat( text.edit( longest, "Content", NOW ).title() ).isEqualTo( longest );
+
+        assertRefused( () -> Note.create( id, OWNER, longest + "x", "Content", NoteType.TEXT, List.of(), NOW ), "255" );
+        assertRefused( () -> Note.create( id, OWNER, longest + "x", null, NoteType.LIST, List.of( milk ), NOW ), "255" );
+        assertRefused( () -> text.edit( longest + "x", "Content", NOW ), "255" );
+
+    }
+
+    @Test
     void edit_replacesTitleAndContentOnly() {
 
         var event = checklist.edit( "Weekly shop", "For Saturday", NOW );
@@ -80,7 +111,18 @@ class NoteTest {
     }
 
     @Test
-    void edit_withoutATitleOrContent_isRefused() {
+    void edit_aChecklist_needsNoContent() {
+
+        var event = checklist.edit( "Weekly shop", null, NOW );
+
+        assertThat( event ).isEqualTo( new NoteUpdated( id, "Weekly shop", null, NOW ) );
+        assertThat( checklist.apply( event ) ).contains( new Note( id, "Weekly shop", null, NoteType.LIST, List.of( milk, eggs ) ) );
+        assertRefused( () -> checklist.edit( "  ", null, NOW ), "title" );
+
+    }
+
+    @Test
+    void edit_aTextNoteWithoutATitleOrContent_isRefused() {
 
         assertRefused( () -> text.edit( null, "Content", NOW ), "title" );
         assertRefused( () -> text.edit( "  ", "Content", NOW ), "title" );
@@ -106,6 +148,13 @@ class NoteTest {
 
         assertRefused( () -> checklist.addItem( UUID.randomUUID(), null, NOW ), "text" );
         assertRefused( () -> checklist.addItem( UUID.randomUUID(), "  ", NOW ), "text" );
+
+    }
+
+    @Test
+    void addItem_toATextNote_isRefused() {
+
+        assertRefused( () -> text.addItem( UUID.randomUUID(), "Bread", NOW ), "only allowed on a checklist" );
 
     }
 
@@ -191,10 +240,28 @@ class NoteTest {
     @Test
     void aStoredNoteThatBreaksARule_stillLoads() {
 
-        var stored = new NoteCreated( id, OWNER, "", null, NoteType.TEXT, List.of( new ChecklistItem( milk.id(), " ", false ) ), NOW );
+        var stored = new NoteCreated( id, OWNER, "", null, NoteType.TEXT, List.of( item( " " ) ), NOW );
+        var bread = item( "Bread" );
+        var added = new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, bread.id(), "Bread", null, null, NOW );
+        var tooLong = "x".repeat( 256 );
+        var renamed = new NoteUpdated( id, tooLong, null, NOW );
 
-        assertThat( Note.replay( List.of( stored ) ) ).contains( new Note( id, "", null, NoteType.TEXT, stored.items() ) );
+        assertThat( Note.replay( List.of( stored, added, renamed ) ) )
+                .contains( new Note( id, tooLong, null, NoteType.TEXT, List.of( stored.items().getFirst(), bread ) ) );
 
+    }
+
+    @Test
+    void aTextNoteStoredWithItems_canStillHaveThemRemoved() {
+
+        var stored = new Note( id, "Title", "Content", NoteType.TEXT, List.of( milk ) );
+
+        assertThat( stored.apply( stored.removeItem( milk.id(), NOW ) ) ).isEqualTo( text );
+
+    }
+
+    private static ChecklistItem item( String text ) {
+        return new ChecklistItem( UUID.randomUUID(), text, false );
     }
 
     private static void assertRefused( Runnable decision, String reason ) {
