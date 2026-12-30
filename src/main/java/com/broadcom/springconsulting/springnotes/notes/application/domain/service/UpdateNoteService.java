@@ -2,15 +2,14 @@ package com.broadcom.springconsulting.springnotes.notes.application.domain.servi
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.UpdateNoteUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
+import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteProjectionPort;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -22,20 +21,20 @@ class UpdateNoteService implements UpdateNoteUseCase {
 
     private final LoadNoteEventsPort loadNoteEventsPort;
     private final AppendNoteEventPort appendNoteEventPort;
-    private final ApplicationEventPublisher eventPublisher;
+    private final UpdateNoteProjectionPort updateNoteProjectionPort;
     private final ObservationRegistry observationRegistry;
     private final NoteChangeRetrier noteChangeRetrier;
 
     UpdateNoteService(
             LoadNoteEventsPort loadNoteEventsPort,
             AppendNoteEventPort appendNoteEventPort,
-            ApplicationEventPublisher eventPublisher,
+            UpdateNoteProjectionPort updateNoteProjectionPort,
             ObservationRegistry observationRegistry,
             NoteChangeRetrier noteChangeRetrier
     ) {
         this.loadNoteEventsPort = loadNoteEventsPort;
         this.appendNoteEventPort = appendNoteEventPort;
-        this.eventPublisher = eventPublisher;
+        this.updateNoteProjectionPort = updateNoteProjectionPort;
         this.observationRegistry = observationRegistry;
         this.noteChangeRetrier = noteChangeRetrier;
     }
@@ -47,14 +46,16 @@ class UpdateNoteService implements UpdateNoteUseCase {
         return Observation.createNotStarted( "notes.update", observationRegistry )
                 .observe( () -> noteChangeRetrier.execute( () -> {
                     var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
-                    history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+                    var note = history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
-                    var event = new NoteUpdated( command.id(), command.title(), command.content(), Instant.now() );
-
+                    var event = note.edit( command.title(), command.content(), Instant.now() );
                     appendNoteEventPort.append( event, command.owner(), history.version() );
-                    eventPublisher.publishEvent( new NoteEventPublished( event, command.owner() ) );
 
-                    return history.append( event ).note().orElseThrow();
+                    // In the same transaction as the event, so that of two edits at once the one stored last
+                    // is also the one the read table ends up with.
+                    updateNoteProjectionPort.updateProjection( command.id(), event.title(), event.content(), command.owner(), event.occurredAt() );
+
+                    return note.apply( event ).orElseThrow();
                 } ) );
     }
 

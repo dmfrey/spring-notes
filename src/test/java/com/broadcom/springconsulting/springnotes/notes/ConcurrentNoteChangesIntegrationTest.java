@@ -15,6 +15,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.in.Updat
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.UpdateNoteUseCase.UpdateNoteCommand;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteDetailsPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
+import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteProjectionPort;
 import com.broadcom.springconsulting.springnotes.notes.configuration.NotesConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -29,13 +30,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,6 +68,9 @@ class ConcurrentNoteChangesIntegrationTest {
 
     @Autowired
     CollidingLoadNoteEventsPort events;
+
+    @Autowired
+    HeldUpdateNoteProjectionPort projection;
 
     @Autowired
     LoadNoteDetailsPort loadNoteDetailsPort;
@@ -131,6 +138,23 @@ class ConcurrentNoteChangesIntegrationTest {
 
     }
 
+    // Holds back whichever edit reaches the read table first, giving the other every chance to get there
+    // before it. The table must still end up with the edit that was stored last.
+    @Test
+    void twoEditsAtOnce_leaveTheReadTableOnTheLatest() throws Exception {
+
+        var note = groceries();
+        projection.holdNextUpdate();
+
+        var outcomes = collide(
+                () -> updateNote.execute( new UpdateNoteCommand( note.id(), OWNER, "Weekly shop", "For Saturday" ) ),
+                () -> updateNote.execute( new UpdateNoteCommand( note.id(), OWNER, "Party shop", "For Sunday" ) ) );
+
+        assertThat( outcomes ).allSatisfy( outcome -> assertThat( outcome.state() ).isEqualTo( Future.State.SUCCESS ) );
+        assertReadTableMatchesEvents( note.id() );
+
+    }
+
     private Note groceries() {
         return createNote.execute( new CreateNoteCommand( OWNER, "Groceries", null, NoteType.LIST, List.of( "Milk", "Eggs" ) ) );
     }
@@ -164,6 +188,12 @@ class ConcurrentNoteChangesIntegrationTest {
             return new CollidingLoadNoteEventsPort( delegate );
         }
 
+        @Bean
+        @Primary
+        HeldUpdateNoteProjectionPort heldUpdateNoteProjectionPort( @Qualifier( "notesPersistenceAdapter" ) UpdateNoteProjectionPort delegate ) {
+            return new HeldUpdateNoteProjectionPort( delegate );
+        }
+
     }
 
     // Holds two callers at their first load until both have read the same history, so every run
@@ -195,6 +225,38 @@ class ConcurrentNoteChangesIntegrationTest {
             }
 
             return events;
+        }
+
+    }
+
+    static class HeldUpdateNoteProjectionPort implements UpdateNoteProjectionPort {
+
+        private final UpdateNoteProjectionPort delegate;
+        private final AtomicBoolean holdNext = new AtomicBoolean();
+        private final CountDownLatch anotherUpdateDone = new CountDownLatch( 1 );
+
+        HeldUpdateNoteProjectionPort( UpdateNoteProjectionPort delegate ) {
+            this.delegate = delegate;
+        }
+
+        void holdNextUpdate() {
+            holdNext.set( true );
+        }
+
+        @Override
+        public void updateProjection( UUID id, String title, String content, String owner, Instant occurredAt ) {
+            if ( holdNext.getAndSet( false ) ) {
+                try {
+                    // Times out when the other edit is correctly made to wait for this one.
+                    anotherUpdateDone.await( 1, TimeUnit.SECONDS );
+                } catch ( InterruptedException e ) {
+                    throw new IllegalStateException( e );
+                }
+                delegate.updateProjection( id, title, content, owner, occurredAt );
+            } else {
+                delegate.updateProjection( id, title, content, owner, occurredAt );
+                anotherUpdateDone.countDown();
+            }
         }
 
     }

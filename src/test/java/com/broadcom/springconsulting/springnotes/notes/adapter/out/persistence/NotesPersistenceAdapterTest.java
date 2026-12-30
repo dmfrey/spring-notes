@@ -2,6 +2,7 @@ package com.broadcom.springconsulting.springnotes.notes.adapter.out.persistence;
 
 import com.broadcom.springconsulting.springnotes.DataTestcontainersConfiguration;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteDetails;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNotesMissingEventsPort;
@@ -150,21 +151,21 @@ class NotesPersistenceAdapterTest {
     }
 
     @Test
-    void saveNote_persistsNoteAndReturnsItWithGeneratedId() {
+    void saveNote_persistsTheNoteUnderItsOwnId() {
 
-        var note = adapter.saveNote( OWNER, "New Note", "Note content", NoteType.TEXT, List.of() );
+        var note = save( OWNER, "New Note", "Note content", NoteType.TEXT, List.of() );
 
-        assertThat( note.id() ).isNotNull();
-        assertThat( note.title() ).isEqualTo( "New Note" );
-        assertThat( note.content() ).isEqualTo( "Note content" );
-        assertThat( notesRepository.findById( note.id() ) ).isPresent();
+        assertThat( notesRepository.findById( note.id() ) ).hasValueSatisfying( saved -> {
+            assertThat( saved.title() ).isEqualTo( "New Note" );
+            assertThat( saved.content() ).isEqualTo( "Note content" );
+        } );
 
     }
 
     @Test
     void saveNote_appearsInSubsequentLoadResults() {
 
-        adapter.saveNote( OWNER, "Saved Note", "Saved content", NoteType.TEXT, List.of() );
+        save( OWNER, "Saved Note", "Saved content", NoteType.TEXT, List.of() );
 
         var slice = adapter.loadNotes( OWNER, null, 25 );
 
@@ -276,25 +277,10 @@ class NotesPersistenceAdapterTest {
     // Postgres rather than trusted from a converter unit test, per this repo's own scepticism
     // about untested JSONB-binding assumptions.
     @Test
-    void saveNote_withListTypeAndItems_persistsAndReturnsItems() {
-
-        var items = List.of(
-                new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ),
-                new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Eggs", true )
-        );
-
-        var note = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, items );
-
-        assertThat( note.type() ).isEqualTo( NoteType.LIST );
-        assertThat( note.items() ).isEqualTo( items );
-
-    }
-
-    @Test
     void saveNote_withListTypeAndItems_itemsSurviveAReload() {
 
         var items = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
-        var saved = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, items );
+        var saved = save( OWNER, "Groceries", null, NoteType.LIST, items );
 
         var slice = adapter.loadNotes( OWNER, null, 25 );
 
@@ -311,7 +297,7 @@ class NotesPersistenceAdapterTest {
     @Test
     void loadNotes_withTextNote_returnsEmptyItems() {
 
-        adapter.saveNote( OWNER, "Plain Note", "Some content", NoteType.TEXT, List.of() );
+        save( OWNER, "Plain Note", "Some content", NoteType.TEXT, List.of() );
 
         var slice = adapter.loadNotes( OWNER, null, 25 );
 
@@ -326,7 +312,7 @@ class NotesPersistenceAdapterTest {
     void updateItems_replacesItemsAndSurvivesAReload() {
 
         var original = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
-        var saved = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, original );
+        var saved = save( OWNER, "Groceries", null, NoteType.LIST, original );
 
         var updated = List.of(
                 new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", true ),
@@ -344,7 +330,7 @@ class NotesPersistenceAdapterTest {
     void updateItems_withMismatchedOwner_doesNotUpdate() {
 
         var original = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
-        var saved = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, original );
+        var saved = save( OWNER, "Groceries", null, NoteType.LIST, original );
 
         adapter.updateItems( saved.id(), List.of(), OTHER_OWNER, Instant.now() );
 
@@ -358,7 +344,7 @@ class NotesPersistenceAdapterTest {
     void loadById_returnsTheNoteWithItsOwnerAndItems() {
 
         var items = List.of( new ChecklistItem( UuidCreator.getTimeOrderedEpoch(), "Milk", false ) );
-        var saved = adapter.saveNote( OWNER, "Groceries", null, NoteType.LIST, items );
+        var saved = save( OWNER, "Groceries", null, NoteType.LIST, items );
 
         var details = adapter.loadById( saved.id() );
 
@@ -383,9 +369,9 @@ class NotesPersistenceAdapterTest {
     void loadAll_pagesAcrossOwnersInIdOrder() {
 
         var saved = List.of(
-                adapter.saveNote( OWNER, "First", "a", NoteType.TEXT, List.of() ),
-                adapter.saveNote( OTHER_OWNER, "Second", "b", NoteType.TEXT, List.of() ),
-                adapter.saveNote( OWNER, "Third", "c", NoteType.TEXT, List.of() )
+                save( OWNER, "First", "a", NoteType.TEXT, List.of() ),
+                save( OTHER_OWNER, "Second", "b", NoteType.TEXT, List.of() ),
+                save( OWNER, "Third", "c", NoteType.TEXT, List.of() )
         );
         // ids are time-ordered but not strictly monotonic within a millisecond, so expect id order, not insert order
         var idsInOrder = saved.stream().map( n -> n.id() ).sorted().toList();
@@ -397,6 +383,12 @@ class NotesPersistenceAdapterTest {
         assertThat( secondPage ).extracting( NoteDetails::id ).containsExactly( idsInOrder.get( 2 ) );
         assertThat( firstPage ).extracting( NoteDetails::owner ).isSubsetOf( OWNER, OTHER_OWNER );
 
+    }
+
+    private Note save( String owner, String title, String content, NoteType type, List<ChecklistItem> items ) {
+        var note = new Note( UuidCreator.getTimeOrderedEpoch(), title, content, type, items );
+        adapter.saveNote( note, owner );
+        return note;
     }
 
 }

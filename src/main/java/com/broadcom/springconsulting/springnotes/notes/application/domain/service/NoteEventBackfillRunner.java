@@ -15,7 +15,7 @@ import java.time.Instant;
 
 // One-time backfill for notes created before event sourcing existed (Phase 0): synthesizes a
 // NoteCreated event for every note that has none, so GET /notes/{id}/events and
-// NoteAggregate.hydrate() work for pre-migration data too, not just notes created afterward.
+// Note.replay() work for pre-migration data too, not just notes created afterward.
 // Safe to run on every startup indefinitely - loadNotesMissingEvents() only ever returns notes
 // that still lack an event, so this becomes a no-op the moment every note has one (which is
 // immediately true for any note created after this class was deployed, since Create already
@@ -49,6 +49,8 @@ class NoteEventBackfillRunner implements ApplicationRunner {
             // so very old rows may not have one - Instant.now() is an honest fallback, since we
             // genuinely don't know when they were really created.
             var occurredAt = note.createdDate() != null ? note.createdDate() : Instant.now();
+            // Built directly rather than through Note.create(): these notes already exist, so there is
+            // nothing left to decide, and one that breaks a newer rule still needs its history.
             var event = new NoteCreated( note.id(), note.owner(), note.title(), note.content(), note.type(), note.items(), occurredAt );
 
             appendNoteEventPort.append( event, note.owner(), NoteHistory.NEW_NOTE );

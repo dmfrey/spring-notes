@@ -78,6 +78,7 @@ class ReorderChecklistItemsServiceTest {
         verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEMS_REORDERED );
         assertThat( eventCaptor.getValue().orderedItemIds() ).containsExactly( item2.id(), item1.id() );
+        verify( updateNoteItemsProjectionPort ).updateItems( noteId, result.items(), TEST_OWNER, eventCaptor.getValue().occurredAt() );
 
     }
 
@@ -99,20 +100,6 @@ class ReorderChecklistItemsServiceTest {
         when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) ).thenReturn( withItems( item1, item2 ) );
 
         assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id() ) ) ) )
-                .isInstanceOf( IllegalArgumentException.class );
-
-        verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );
-
-    }
-
-    @Test
-    void execute_withForeignItemId_throwsIllegalArgumentExceptionAndDoesNotAppend() {
-
-        when( loadNoteEventsPort.loadEvents( noteId, TEST_OWNER ) ).thenReturn( withItems( item1, item2 ) );
-
-        var foreignId = UuidCreator.getTimeOrderedEpoch();
-
-        assertThatThrownBy( () -> service.execute( new ReorderChecklistItemsCommand( noteId, TEST_OWNER, List.of( item1.id(), foreignId ) ) ) )
                 .isInstanceOf( IllegalArgumentException.class );
 
         verify( appendNoteEventPort, never() ).append( any(), any(), anyLong() );

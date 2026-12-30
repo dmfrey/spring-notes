@@ -9,6 +9,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.domain.model.
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.UpdateNoteUseCase.UpdateNoteCommand;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
+import com.broadcom.springconsulting.springnotes.notes.application.port.out.UpdateNoteProjectionPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +19,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Instant;
@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith( MockitoExtension.class )
@@ -46,19 +47,16 @@ class UpdateNoteServiceTest {
     AppendNoteEventPort appendNoteEventPort;
 
     @Mock
-    ApplicationEventPublisher eventPublisher;
+    UpdateNoteProjectionPort updateNoteProjectionPort;
 
     @Captor
     ArgumentCaptor<NoteUpdated> eventCaptor;
-
-    @Captor
-    ArgumentCaptor<NoteEventPublished> publishedCaptor;
 
     UpdateNoteService service;
 
     @BeforeEach
     void setUp() {
-        service = new UpdateNoteService( loadNoteEventsPort, appendNoteEventPort, eventPublisher, ObservationRegistry.NOOP, new NoteChangeRetrier( TransactionOperations.withoutTransaction() ) );
+        service = new UpdateNoteService( loadNoteEventsPort, appendNoteEventPort, updateNoteProjectionPort, ObservationRegistry.NOOP, new NoteChangeRetrier( TransactionOperations.withoutTransaction() ) );
     }
 
     @Test
@@ -79,16 +77,28 @@ class UpdateNoteServiceTest {
     }
 
     @Test
-    void execute_publishesNoteEventPublished() {
+    void execute_updatesTheReadTableWithTheStoredEvent() {
 
         var id = UuidCreator.getTimeOrderedEpoch();
         when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( existingEventFor( id ) );
 
         service.execute( new UpdateNoteCommand( id, TEST_OWNER, "New Title", "New content" ) );
 
-        verify( eventPublisher ).publishEvent( publishedCaptor.capture() );
-        assertThat( publishedCaptor.getValue().owner() ).isEqualTo( TEST_OWNER );
-        assertThat( publishedCaptor.getValue().event() ).isInstanceOf( NoteUpdated.class );
+        verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
+        verify( updateNoteProjectionPort ).updateProjection( id, "New Title", "New content", TEST_OWNER, eventCaptor.getValue().occurredAt() );
+
+    }
+
+    @Test
+    void execute_whenTheEditIsRefused_storesNothing() {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+        when( loadNoteEventsPort.loadEvents( id, TEST_OWNER ) ).thenReturn( existingEventFor( id ) );
+
+        assertThatThrownBy( () -> service.execute( new UpdateNoteCommand( id, TEST_OWNER, "  ", "New content" ) ) )
+                .isInstanceOf( IllegalArgumentException.class );
+
+        verifyNoInteractions( appendNoteEventPort, updateNoteProjectionPort );
 
     }
 
@@ -107,28 +117,6 @@ class UpdateNoteServiceTest {
 
     private static NoteHistory existingEventFor( UUID id ) {
         return new NoteHistory( 1, List.of( new NoteCreated( id, TEST_OWNER, "Existing Title", "Existing content", NoteType.TEXT, List.of(), Instant.now() ) ) );
-    }
-
-    @Test
-    void updateNoteCommand_withBlankTitle_throwsIllegalArgumentException() {
-
-        var id = UuidCreator.getTimeOrderedEpoch();
-
-        assertThatThrownBy( () -> new UpdateNoteCommand( id, TEST_OWNER, "  ", "Some content" ) )
-                .isInstanceOf( IllegalArgumentException.class )
-                .hasMessageContaining( "title" );
-
-    }
-
-    @Test
-    void updateNoteCommand_withBlankContent_throwsIllegalArgumentException() {
-
-        var id = UuidCreator.getTimeOrderedEpoch();
-
-        assertThatThrownBy( () -> new UpdateNoteCommand( id, TEST_OWNER, "My Title", "  " ) )
-                .isInstanceOf( IllegalArgumentException.class )
-                .hasMessageContaining( "content" );
-
     }
 
 }

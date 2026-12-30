@@ -1,9 +1,7 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.AddChecklistItemUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.LoadNoteEventsPort;
@@ -41,19 +39,12 @@ class AddChecklistItemService implements AddChecklistItemUseCase {
             // owner = :owner - an empty result means "not found or not yours", and the two
             // cases are deliberately indistinguishable to the caller (NoteNotFoundException).
             var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
-            history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+            var note = history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
-            var event = new ChecklistUpdated(
-                    command.id(), ChecklistAction.ITEM_ADDED,
-                    UuidCreator.getTimeOrderedEpoch(), command.text(), null, null,
-                    Instant.now()
-            );
-
+            var event = note.addItem( UuidCreator.getTimeOrderedEpoch(), command.text(), Instant.now() );
             appendNoteEventPort.append( event, command.owner(), history.version() );
 
-            var updated = history.append( event ).note()
-                    .orElseThrow( () -> new NoteNotFoundException( command.id() ) );
-
+            var updated = note.apply( event );
             updateNoteItemsProjectionPort.updateItems( command.id(), updated.items(), command.owner(), event.occurredAt() );
 
             return updated;

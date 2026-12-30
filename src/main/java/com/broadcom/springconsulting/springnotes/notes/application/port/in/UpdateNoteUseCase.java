@@ -8,13 +8,6 @@ public interface UpdateNoteUseCase {
 
     Note execute( UpdateNoteCommand command );
 
-    record UpdateNoteCommand( UUID id, String owner, String title, String content ) {
-
-        public UpdateNoteCommand {
-            if( title == null || title.isBlank() ) throw new IllegalArgumentException( "title must not be blank" );
-            if( content == null || content.isBlank() ) throw new IllegalArgumentException( "content must not be blank" );
-        }
-
-    }
+    record UpdateNoteCommand( UUID id, String owner, String title, String content ) {}
 
 }

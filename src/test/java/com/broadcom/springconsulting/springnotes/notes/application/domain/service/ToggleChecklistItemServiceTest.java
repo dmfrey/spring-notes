@@ -74,6 +74,7 @@ class ToggleChecklistItemServiceTest {
         verify( appendNoteEventPort ).append( eventCaptor.capture(), eq( TEST_OWNER ), eq( 1L ) );
         assertThat( eventCaptor.getValue().action() ).isEqualTo( ChecklistAction.ITEM_TOGGLED );
         assertThat( eventCaptor.getValue().checked() ).isTrue();
+        verify( updateNoteItemsProjectionPort ).updateItems( id, result.items(), TEST_OWNER, eventCaptor.getValue().occurredAt() );
 
     }
 

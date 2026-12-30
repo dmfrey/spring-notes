@@ -1,7 +1,6 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.service;
 
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteNotFoundException;
-import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.DeleteNoteUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.AppendNoteEventPort;
 import com.broadcom.springconsulting.springnotes.notes.application.port.out.DeleteNotePort;
@@ -46,9 +45,9 @@ class DeleteNoteService implements DeleteNoteUseCase {
         Observation.createNotStarted( "notes.delete", observationRegistry )
                 .observe( () -> noteChangeRetrier.execute( () -> {
                     var history = loadNoteEventsPort.loadEvents( command.id(), command.owner() );
-                    history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
+                    var note = history.note().orElseThrow( () -> new NoteNotFoundException( command.id() ) );
 
-                    appendNoteEventPort.append( new NoteDeleted( command.id(), Instant.now() ), command.owner(), history.version() );
+                    appendNoteEventPort.append( note.delete( Instant.now() ), command.owner(), history.version() );
 
                     return deleteNotePort.deleteNote( command.id(), command.owner() );
                 } ) );

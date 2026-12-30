@@ -8,12 +8,6 @@ public interface AddChecklistItemUseCase {
 
     Note execute( AddChecklistItemCommand command );
 
-    record AddChecklistItemCommand( UUID id, String owner, String text ) {
-
-        public AddChecklistItemCommand {
-            if ( text == null || text.isBlank() ) throw new IllegalArgumentException( "text must not be blank" );
-        }
-
-    }
+    record AddChecklistItemCommand( UUID id, String owner, String text ) {}
 
 }

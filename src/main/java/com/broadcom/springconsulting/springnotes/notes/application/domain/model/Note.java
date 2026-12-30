@@ -1,7 +1,146 @@
 package com.broadcom.springconsulting.springnotes.notes.application.domain.model;
 
-import java.util.List;
-import java.util.UUID;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteEvent;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteUpdated;
 
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * A note, and the only place that decides whether a change to one is allowed.
+ * <p>
+ * Changing a note takes two steps. A decision method ({@link #create}, {@link #edit}, {@link #addItem}
+ * and so on) checks the rules and returns the event that records the change, or throws. {@link #apply}
+ * then turns that event into the note's next state.
+ * <p>
+ * {@code apply} and the constructor check nothing, on purpose: a stored event has already happened, so
+ * a note must still load if it was stored before a rule existed.
+ * <p>
+ * This record is also the API's JSON, so a public method named like a getter would add a field to it.
+ */
 public record Note( UUID id, String title, String content, NoteType type, List<ChecklistItem> items ) {
+
+    public static NoteCreated create( UUID id, String owner, String title, String content, NoteType type, List<ChecklistItem> items, Instant now ) {
+        requireText( title, "title" );
+
+        if ( type == NoteType.TEXT ) {
+            requireText( content, "content" );
+        } else if ( items.isEmpty() ) {
+            throw new IllegalArgumentException( "items must not be empty" );
+        }
+
+        return new NoteCreated( id, owner, title, content, type, items, now );
+    }
+
+    public NoteUpdated edit( String newTitle, String newContent, Instant now ) {
+        requireText( newTitle, "title" );
+        requireText( newContent, "content" );
+
+        return new NoteUpdated( id, newTitle, newContent, now );
+    }
+
+    public ChecklistUpdated addItem( UUID itemId, String text, Instant now ) {
+        requireText( text, "text" );
+
+        return new ChecklistUpdated( id, ChecklistAction.ITEM_ADDED, itemId, text, null, null, now );
+    }
+
+    public ChecklistUpdated removeItem( UUID itemId, Instant now ) {
+        requireItem( itemId );
+
+        return new ChecklistUpdated( id, ChecklistAction.ITEM_REMOVED, itemId, null, null, null, now );
+    }
+
+    // Sets the state asked for rather than flipping the current one, so repeating it is harmless.
+    public ChecklistUpdated setItemChecked( UUID itemId, boolean checked, Instant now ) {
+        requireItem( itemId );
+
+        return new ChecklistUpdated( id, ChecklistAction.ITEM_TOGGLED, itemId, null, checked, null, now );
+    }
+
+    // The new order must name exactly the current items: leaving one out would silently drop it, and an
+    // unknown id would inject garbage.
+    public ChecklistUpdated reorderItems( List<UUID> orderedItemIds, Instant now ) {
+        if ( orderedItemIds == null || orderedItemIds.isEmpty() ) {
+            throw new IllegalArgumentException( "orderedItemIds must not be empty" );
+        }
+
+        var currentIds = items.stream().map( ChecklistItem::id ).collect( Collectors.toSet() );
+
+        if ( orderedItemIds.size() != items.size() || !currentIds.equals( new HashSet<>( orderedItemIds ) ) ) {
+            throw new IllegalArgumentException( "orderedItemIds must be exactly a permutation of the note's current item ids" );
+        }
+
+        return new ChecklistUpdated( id, ChecklistAction.ITEMS_REORDERED, null, null, null, orderedItemIds, now );
+    }
+
+    public NoteDeleted delete( Instant now ) {
+        return new NoteDeleted( id, now );
+    }
+
+    // Expects one note's events, oldest first. Empty if there are none, or the note was deleted.
+    public static Optional<Note> replay( List<NoteEvent> events ) {
+        Optional<Note> note = Optional.empty();
+
+        for ( NoteEvent event : events ) {
+            note = event instanceof NoteCreated created
+                    ? Optional.of( from( created ) )
+                    : note.flatMap( current -> current.apply( event ) );
+        }
+
+        return note;
+    }
+
+    public static Note from( NoteCreated created ) {
+        return new Note( created.noteId(), created.title(), created.content(), created.type(), created.items() );
+    }
+
+    // Empty once the note is deleted.
+    public Optional<Note> apply( NoteEvent event ) {
+        return switch ( event ) {
+            case NoteCreated created -> Optional.of( from( created ) );
+            case NoteUpdated updated -> Optional.of( new Note( id, updated.title(), updated.content(), type, items ) );
+            case ChecklistUpdated updated -> Optional.of( apply( updated ) );
+            case NoteDeleted ignored -> Optional.empty();
+        };
+    }
+
+    public Note apply( ChecklistUpdated event ) {
+        var changed = switch ( event.action() ) {
+            case ITEM_ADDED -> Stream.concat( items.stream(), Stream.of( new ChecklistItem( event.itemId(), event.text(), false ) ) ).toList();
+            case ITEM_REMOVED -> items.stream()
+                    .filter( item -> !item.id().equals( event.itemId() ) )
+                    .toList();
+            case ITEM_TOGGLED -> items.stream()
+                    .map( item -> item.id().equals( event.itemId() ) ? new ChecklistItem( item.id(), item.text(), event.checked() ) : item )
+                    .toList();
+            case ITEMS_REORDERED -> {
+                var byId = items.stream().collect( Collectors.toMap( ChecklistItem::id, item -> item ) );
+                yield event.orderedItemIds().stream().map( byId::get ).toList();
+            }
+        };
+
+        return new Note( id, title, content, type, changed );
+    }
+
+    private void requireItem( UUID itemId ) {
+        if ( items.stream().noneMatch( item -> item.id().equals( itemId ) ) ) {
+            throw new ChecklistItemNotFoundException( id, itemId );
+        }
+    }
+
+    private static void requireText( String value, String name ) {
+        if ( value == null || value.isBlank() ) {
+            throw new IllegalArgumentException( name + " must not be blank" );
+        }
+    }
+
 }
