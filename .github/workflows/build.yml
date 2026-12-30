@@ -120,16 +120,41 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         with:
+          # Automatic configuration ignores sonar.sources/sonar.tests in sonar-project.properties, and
+          # then counts src/test as uncovered production code. A value here overrides the server's.
           args: >
+            -Dsonar.scanner.autoconfig.enabled=false
             -Dsonar.java.binaries=build/classes/java/main
             -Dsonar.coverage.jacoco.xmlReportPaths=build/reports/jacoco/test/jacocoTestReport.xml
 
       # Fail the job (and so the build) when the Quality Gate is red.
       - name: SonarQube Quality Gate
+        id: gate
         uses: SonarSource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      # The gate action only says FAILED; list the conditions so the cause is visible without
+      # opening the dashboard.
+      - name: Show failed Quality Gate conditions
+        if: failure() && steps.gate.conclusion == 'failure'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          set -euo pipefail
+          HOST="${SONAR_HOST_URL%/}"
+          TASK=$(sed -n 's/^ceTaskId=//p' .scannerwork/report-task.txt)
+          ANALYSIS=$(curl -sSf -u "${SONAR_TOKEN}:" "${HOST}/api/ce/task?id=${TASK}" | jq -r '.task.analysisId')
+          curl -sSf -u "${SONAR_TOKEN}:" "${HOST}/api/qualitygates/project_status?analysisId=${ANALYSIS}" -o quality-gate.json
+          {
+            echo "## Failed SonarQube quality gate conditions"
+            echo
+            echo "| Metric | Actual | Fails when |"
+            echo "|---|---|---|"
+            jq -r '.projectStatus.conditions[] | select(.status == "ERROR") | "| \(.metricKey) | \(.actualValue) | \(.comparator) \(.errorThreshold) |"' quality-gate.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   build-native-image:
     runs-on: ubuntu-latest
