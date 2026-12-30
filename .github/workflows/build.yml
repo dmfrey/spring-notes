@@ -486,8 +486,12 @@ jobs:
             echo
             echo "| Severity | Vulnerability | Component |"
             echo "|---|---|---|"
-            jq -r '.[] | [.vulnerability.severity, .vulnerability.vulnId, (.components[0].name + "@" + (.components[0].version // "?"))] | "| \(.[0]) | \(.[1]) | \(.[2]) |"' findings.json | sort
+            jq -r '.[] | [.vulnerability.severity, .vulnerability.vulnId, ((.component.group // "") + ":" + .component.name + "@" + (.component.version // "?"))] | "| \(.[0]) | \(.[1]) | \(.[2]) |"' findings.json | sort
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # Also in the job log, because the summary and the artifact can't be read through the REST API.
+          jq -r '.[] | select(.vulnerability.severity == "CRITICAL" or .vulnerability.severity == "HIGH")
+            | "\(.vulnerability.severity) \(.vulnerability.vulnId) (\(.vulnerability.source // "?")) \(.component.group // ""):\(.component.name)@\(.component.version // "?")"' findings.json | sort
 
           CRITICAL=$(jq '[.[] | select(.vulnerability.severity == "CRITICAL")] | length' findings.json)
           HIGH=$(jq '[.[] | select(.vulnerability.severity == "HIGH")] | length' findings.json)

@@ -204,6 +204,8 @@ for boot in 1 2; do
   checklist_call DELETE "/${list_id}/items/${eggs}" "" 200
   state="$(checklist_get '",".join(i["text"]+("+" if i["checked"] else "") for i in note["items"])')"
   [ "$state" = "Bread,Milk+" ] || fail "checklist ended up as '${state}' on boot ${boot} (expected 'Bread,Milk+')"
+  checklist_call PUT "/${list_id}" "{\"title\":\"${title}-renamed\"}" 200  # a checklist needs no content
+  checklist_call POST "/${id}/items" '{"text":"Bread"}' 400  # a text note takes no items
   checklist_call DELETE "/${list_id}" "" 204
 
   # /chat: streamed reply via the fake Ollama; exercises the advisor + conversation memory.

@@ -28,9 +28,10 @@ ext {
 	set('datasourceMicrometerVersion', "2.3.0")
 	set('springAiVersion', "2.1.1")
 
-	// No manual CVE version overrides: Spring Boot 4.2.1's BOM manages netty 4.2.22, tomcat 11.0.30,
-	// jackson 3.1.9 and amqp-client 5.37.1, all past the fixes the old pins (4.1.x era) were for.
-	// Re-add a pin here only when a scan flags something the BOM hasn't caught up with yet.
+	// Spring Boot 4.2.1's BOM manages netty 4.2.22, tomcat 11.0.30, jackson 3.1.9 and amqp-client
+	// 5.37.1, all past the fixes the old pins (4.1.x era) were for. Add a pin here only when a scan
+	// flags something the BOM hasn't caught up with yet, and remove it once it has.
+	set('commons-lang3.version', '3.22.0') // CVE-2026-159126 (CRITICAL): Boot 4.2.1 manages 3.21.0, Liquibase asks for 3.22.0
 }
 
 dependencies {
