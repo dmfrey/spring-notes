@@ -122,6 +122,25 @@ class NoteTest {
     }
 
     @Test
+    void edit_aChecklistWithoutContent_clearsTheContentItHad() {
+
+        var described = new Note( id, "Groceries", "For Saturday", NoteType.LIST, List.of( milk, eggs ) );
+
+        assertThat( described.apply( described.edit( "Groceries", null, NOW ) ) ).contains( checklist );
+
+    }
+
+    @Test
+    void aChecklistThatBecameEmpty_canStillBeEditedAndAddedTo() {
+
+        var empty = new Note( id, "Groceries", null, NoteType.LIST, List.of() );
+
+        assertThat( empty.apply( empty.edit( "Weekly shop", null, NOW ) ) ).contains( new Note( id, "Weekly shop", null, NoteType.LIST, List.of() ) );
+        assertThat( empty.apply( empty.addItem( milk.id(), "Milk", NOW ) ).items() ).containsExactly( milk );
+
+    }
+
+    @Test
     void edit_aTextNoteWithoutATitleOrContent_isRefused() {
 
         assertRefused( () -> text.edit( null, "Content", NOW ), "title" );
@@ -252,11 +271,13 @@ class NoteTest {
     }
 
     @Test
-    void aTextNoteStoredWithItems_canStillHaveThemRemoved() {
+    void aTextNoteStoredWithItems_canStillHaveThemCheckedReorderedAndRemoved() {
 
-        var stored = new Note( id, "Title", "Content", NoteType.TEXT, List.of( milk ) );
+        var stored = new Note( id, "Title", "Content", NoteType.TEXT, List.of( milk, eggs ) );
 
-        assertThat( stored.apply( stored.removeItem( milk.id(), NOW ) ) ).isEqualTo( text );
+        assertThat( stored.apply( stored.setItemChecked( eggs.id(), false, NOW ) ).items() ).extracting( ChecklistItem::checked ).containsExactly( false, false );
+        assertThat( stored.apply( stored.reorderItems( List.of( eggs.id(), milk.id() ), NOW ) ).items() ).containsExactly( eggs, milk );
+        assertThat( stored.apply( stored.removeItem( milk.id(), NOW ) ).items() ).containsExactly( eggs );
 
     }
 

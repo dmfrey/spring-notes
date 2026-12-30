@@ -35,7 +35,7 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
         requireTitle( title );
         requireContent( content, type );
 
-        if ( type == NoteType.TEXT && !items.isEmpty() ) {
+        if ( type != NoteType.LIST && !items.isEmpty() ) {
             throw new IllegalArgumentException( "items are only allowed on a checklist" );
         }
 
@@ -48,6 +48,7 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
         return new NoteCreated( id, owner, title, content, type, items, now );
     }
 
+    // Replaces both, so a checklist edited without content loses any it had.
     public NoteUpdated edit( String newTitle, String newContent, Instant now ) {
         requireTitle( newTitle );
         requireContent( newContent, type );
@@ -56,7 +57,7 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
     }
 
     // Only adding asks for a checklist. A text note stored with items, from before that was refused, can
-    // still have them removed.
+    // still have them checked, reordered and removed.
     public ChecklistUpdated addItem( UUID itemId, String text, Instant now ) {
         if ( type != NoteType.LIST ) {
             throw new IllegalArgumentException( "items are only allowed on a checklist" );
@@ -162,7 +163,7 @@ public record Note( UUID id, String title, String content, NoteType type, List<C
 
     // A checklist says what it has to say in its items, so its content is optional.
     private static void requireContent( String content, NoteType type ) {
-        if ( type == NoteType.TEXT ) {
+        if ( type != NoteType.LIST ) {
             requireText( content, "content" );
         }
     }
