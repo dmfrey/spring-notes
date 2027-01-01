@@ -96,6 +96,26 @@ class NoteIndexBackfillRunnerTest {
 
     }
 
+    @Test
+    void run_whenTheLastPageIsFull_stopsAtTheEmptyPageAfterIt() {
+
+        var fullPage = new ArrayList<NoteSource>();
+        for ( int i = 0; i < NoteIndexBackfillRunner.PAGE_SIZE; i++ ) {
+            fullPage.add( note( "Note " + i ) );
+        }
+        var ids = fullPage.stream().map( NoteSource::id ).toList();
+
+        when( loadNoteSourcePort.loadNotes( isNull(), eq( NoteIndexBackfillRunner.PAGE_SIZE ) ) ).thenReturn( fullPage );
+        when( loadNoteSourcePort.loadNotes( ids.getLast(), NoteIndexBackfillRunner.PAGE_SIZE ) ).thenReturn( List.of() );
+        when( loadIndexedNoteIdsPort.loadIndexedIds( ids ) ).thenReturn( Set.copyOf( ids ) );
+
+        runner.run( new DefaultApplicationArguments() );
+
+        verify( loadNoteSourcePort ).loadNotes( ids.getLast(), NoteIndexBackfillRunner.PAGE_SIZE );
+        verifyNoInteractions( syncNoteIndexUseCase );
+
+    }
+
     private static NoteSource note( String title ) {
         return new NoteSource( UuidCreator.getTimeOrderedEpoch(), TEST_OWNER, title, title + " content" );
     }

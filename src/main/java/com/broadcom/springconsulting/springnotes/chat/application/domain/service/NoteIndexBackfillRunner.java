@@ -11,7 +11,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
-import java.util.UUID;
+import java.util.List;
 
 // Backfill for notes that have no index entry yet - ones that predate the chat feature, or whose
 // index event was lost. Safe to run on every startup indefinitely: it only ever touches notes that
@@ -41,35 +41,35 @@ class NoteIndexBackfillRunner implements ApplicationRunner {
 
     @Override
     public void run( ApplicationArguments args ) {
-        UUID after = null;
         int indexed = 0;
+        var page = loadNoteSourcePort.loadNotes( null, PAGE_SIZE );
 
-        while ( true ) {
-            var page = loadNoteSourcePort.loadNotes( after, PAGE_SIZE );
+        while ( !page.isEmpty() ) {
+            indexed += indexMissing( page );
 
-            if ( page.isEmpty() ) {
-                break;
-            }
-
-            var alreadyIndexed = loadIndexedNoteIdsPort.loadIndexedIds( page.stream().map( NoteSource::id ).toList() );
-
-            for ( var note : page ) {
-                if ( !alreadyIndexed.contains( note.id() ) ) {
-                    syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( note.id() ) );
-                    indexed++;
-                }
-            }
-
-            if ( page.size() < PAGE_SIZE ) {
-                break;
-            }
-
-            after = page.getLast().id();
+            // A short page is the last one, so don't query for another.
+            page = page.size() < PAGE_SIZE
+                    ? List.of()
+                    : loadNoteSourcePort.loadNotes( page.getLast().id(), PAGE_SIZE );
         }
 
         if ( indexed > 0 ) {
             log.info( "Indexed {} pre-existing note(s) for chat retrieval", indexed );
         }
+    }
+
+    private int indexMissing( List<NoteSource> page ) {
+        var alreadyIndexed = loadIndexedNoteIdsPort.loadIndexedIds( page.stream().map( NoteSource::id ).toList() );
+        int indexed = 0;
+
+        for ( var note : page ) {
+            if ( !alreadyIndexed.contains( note.id() ) ) {
+                syncNoteIndexUseCase.execute( new SyncNoteIndexCommand( note.id() ) );
+                indexed++;
+            }
+        }
+
+        return indexed;
     }
 
 }
