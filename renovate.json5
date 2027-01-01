@@ -106,13 +106,17 @@
     },
     // ── Auto-merge ──────────────────────────────────────────────────────
     {
+      // automergeType "pr", not "branch": main is protected by required
+      // checks, so a branch automerge can't push to it. Renovate then kept
+      // the unpushed merge in its local base and stacked those Actions
+      // commits inside every other Renovate branch. Renovate now merges the
+      // PR itself once the required checks pass.
       description: "Auto-merge GitHub Actions minor/patch/digest",
       matchManagers: ["github-actions"],
       automerge: true,
-      automergeType: "branch",
+      automergeType: "pr",
       matchUpdateTypes: ["minor", "patch", "digest"],
       minimumReleaseAge: "3 days",
-      ignoreTests: true,
     },
   ],
 }
