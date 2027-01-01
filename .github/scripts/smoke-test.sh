@@ -204,6 +204,8 @@ for boot in 1 2; do
   checklist_call DELETE "/${list_id}/items/${eggs}" "" 200
   state="$(checklist_get '",".join(i["text"]+("+" if i["checked"] else "") for i in note["items"])')"
   [ "$state" = "Bread,Milk+" ] || fail "checklist ended up as '${state}' on boot ${boot} (expected 'Bread,Milk+')"
+  checklist_call GET "" "" 200
+  [ "$(checklist_get 'any(n["id"] == "'"${list_id}"'" and len(n["items"]) == 2 for n in note["notes"])')" = "True" ] || fail "GET /notes doesn't show the checklist on boot ${boot}: $(cat "$WORK/checklist.json")"
   checklist_call PUT "/${list_id}" "{\"title\":\"${title}-renamed\"}" 200  # a checklist needs no content
   checklist_call POST "/${id}/items" '{"text":"Bread"}' 400  # a text note takes no items
   checklist_call DELETE "/${list_id}" "" 204

@@ -101,12 +101,13 @@ The verb-prefixed `Command` name (e.g., `CreateNoteCommand`) keeps commands iden
 **Domain Model** (`application/domain/model/`):
 - Immutable Java Records that hold the rules. `Note`'s decision methods (`create`, `edit`, `addItem`, ...) check the rules and return a `NoteEvent` or throw; `apply` and `replay` turn events into state and check nothing, so notes stored before a rule existed still load. Commands carry no rules.
 - Only the model creates events, except `NoteEventBackfillRunner`, which records notes that already exist. `ArchitectureTest` enforces this.
-- `Note` is also the API's JSON, so don't give it a public `getX()` or `isX()` method: Jackson would add it as a field.
+- The events and `ChecklistItem` are the stored JSON. Don't give them a public `getX()` or `isX()` method, because Jackson would add it as a field, and don't rename their fields.
 - Named after the real-world concept, singular, no suffix (e.g., `Note` not `NoteModel`)
-- Plain Java: no Spring, database or Micrometer types (Jackson annotations are allowed, because the events are the stored JSON). Its tests are plain Java too, with no Spring, Mockito or Testcontainers. `ArchitectureTest` and `DomainTestsArchitectureTest` enforce both.
+- Plain Java: no Spring, database or Micrometer types (Jackson annotations are allowed on the events only, because they are the stored JSON). Its tests are plain Java too, with no Spring, Mockito or Testcontainers. `ArchitectureTest` and `DomainTestsArchitectureTest` enforce both.
 
 **Input Adapters** (`adapter/in/`):
 - Thin — delegate all work to input port interfaces; contain no business logic
+- Return response records (e.g. `NoteResponse`), never a domain type, so that adding to the domain can't change the API's JSON. Enums and events are returned as they are, so their names and fields are part of the API. `ArchitectureTest` enforces this for declared return types; it can't see behind `Object` or `ResponseEntity<?>`.
 - Current type: `endpoint` (REST via Spring MVC)
 
 **Output Adapters** (`adapter/out/`):

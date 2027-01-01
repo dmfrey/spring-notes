@@ -1,5 +1,6 @@
 package com.broadcom.springconsulting.springnotes.notes.adapter.in.endpoint;
 
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItemNotFoundException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
@@ -16,6 +17,7 @@ import com.broadcom.springconsulting.springnotes.notes.application.port.in.Remov
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ReorderChecklistItemsUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.ToggleChecklistItemUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.UpdateNoteUseCase;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -77,18 +79,18 @@ class NotesEndpoint {
     }
 
     @GetMapping( version = "1+" )
-    NoteSlice loadNotes(
+    NoteSliceResponse loadNotes(
             @RequestParam( required = false ) UUID cursor,
             @RequestParam( defaultValue = "25" ) int limit,
             @AuthenticationPrincipal Jwt jwt
     ) {
         log.debug( "Loading notes with cursor {} and limit {}", cursor, limit );
 
-        return loadNotesUseCase.execute( new LoadNotesUseCase.LoadNotesCommand( jwt.getSubject(), cursor, limit ) );
+        return NoteSliceResponse.from( loadNotesUseCase.execute( new LoadNotesUseCase.LoadNotesCommand( jwt.getSubject(), cursor, limit ) ) );
     }
 
     @PostMapping( version = "1+" )
-    ResponseEntity<Note> createNote(
+    ResponseEntity<NoteResponse> createNote(
             @RequestBody CreateNoteRequest request,
             @AuthenticationPrincipal Jwt jwt,
             UriComponentsBuilder uriBuilder
@@ -98,9 +100,11 @@ class NotesEndpoint {
         var note = createNoteUseCase.execute( new CreateNoteUseCase.CreateNoteCommand( jwt.getSubject(), request.title(), request.content(), request.type(), request.items() ) );
         var location = uriBuilder.path( "/{id}" ).buildAndExpand( note.id() ).toUri();
 
-        return ResponseEntity.created( location ).body( note );
+        return ResponseEntity.created( location ).body( NoteResponse.from( note ) );
     }
 
+    // The one place that returns domain types as they are: an event's JSON is already a fixed format,
+    // because the same JSON is stored and published.
     @GetMapping( value = "/{id}/events", version = "1+" )
     List<NoteEvent> loadNoteHistory(
             @PathVariable UUID id,
@@ -112,7 +116,7 @@ class NotesEndpoint {
     }
 
     @PutMapping( value = "/{id}", version = "1+" )
-    ResponseEntity<Note> updateNote(
+    ResponseEntity<NoteResponse> updateNote(
             @PathVariable UUID id,
             @RequestBody UpdateNoteRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -121,7 +125,7 @@ class NotesEndpoint {
 
         var note = updateNoteUseCase.execute( new UpdateNoteUseCase.UpdateNoteCommand( id, jwt.getSubject(), request.title(), request.content() ) );
 
-        return ResponseEntity.ok( note );
+        return ResponseEntity.ok( NoteResponse.from( note ) );
     }
 
     @DeleteMapping( value = "/{id}", version = "1+" )
@@ -137,7 +141,7 @@ class NotesEndpoint {
     }
 
     @PostMapping( value = "/{id}/items", version = "1+" )
-    ResponseEntity<Note> addChecklistItem(
+    ResponseEntity<NoteResponse> addChecklistItem(
             @PathVariable UUID id,
             @RequestBody AddChecklistItemRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -146,11 +150,11 @@ class NotesEndpoint {
 
         var note = addChecklistItemUseCase.execute( new AddChecklistItemUseCase.AddChecklistItemCommand( id, jwt.getSubject(), request.text() ) );
 
-        return ResponseEntity.ok( note );
+        return ResponseEntity.ok( NoteResponse.from( note ) );
     }
 
     @DeleteMapping( value = "/{id}/items/{itemId}", version = "1+" )
-    ResponseEntity<Note> removeChecklistItem(
+    ResponseEntity<NoteResponse> removeChecklistItem(
             @PathVariable UUID id,
             @PathVariable UUID itemId,
             @AuthenticationPrincipal Jwt jwt
@@ -159,11 +163,11 @@ class NotesEndpoint {
 
         var note = removeChecklistItemUseCase.execute( new RemoveChecklistItemUseCase.RemoveChecklistItemCommand( id, jwt.getSubject(), itemId ) );
 
-        return ResponseEntity.ok( note );
+        return ResponseEntity.ok( NoteResponse.from( note ) );
     }
 
     @PatchMapping( value = "/{id}/items/{itemId}/toggle", version = "1+" )
-    ResponseEntity<Note> toggleChecklistItem(
+    ResponseEntity<NoteResponse> toggleChecklistItem(
             @PathVariable UUID id,
             @PathVariable UUID itemId,
             @RequestBody ToggleChecklistItemRequest request,
@@ -173,11 +177,11 @@ class NotesEndpoint {
 
         var note = toggleChecklistItemUseCase.execute( new ToggleChecklistItemUseCase.ToggleChecklistItemCommand( id, jwt.getSubject(), itemId, request.checked() ) );
 
-        return ResponseEntity.ok( note );
+        return ResponseEntity.ok( NoteResponse.from( note ) );
     }
 
     @PutMapping( value = "/{id}/items", version = "1+" )
-    ResponseEntity<Note> reorderChecklistItems(
+    ResponseEntity<NoteResponse> reorderChecklistItems(
             @PathVariable UUID id,
             @RequestBody ReorderChecklistItemsRequest request,
             @AuthenticationPrincipal Jwt jwt
@@ -186,7 +190,7 @@ class NotesEndpoint {
 
         var note = reorderChecklistItemsUseCase.execute( new ReorderChecklistItemsUseCase.ReorderChecklistItemsCommand( id, jwt.getSubject(), request.orderedItemIds() ) );
 
-        return ResponseEntity.ok( note );
+        return ResponseEntity.ok( NoteResponse.from( note ) );
     }
 
     @ExceptionHandler( IllegalArgumentException.class )
@@ -214,5 +218,29 @@ class NotesEndpoint {
     record ToggleChecklistItemRequest( boolean checked ) {}
 
     record ReorderChecklistItemsRequest( List<UUID> orderedItemIds ) {}
+
+    record NoteSliceResponse( List<NoteResponse> notes, @JsonInclude( JsonInclude.Include.NON_NULL ) UUID nextCursor ) {
+
+        static NoteSliceResponse from( NoteSlice slice ) {
+            return new NoteSliceResponse( slice.notes().stream().map( NoteResponse::from ).toList(), slice.nextCursor() );
+        }
+
+    }
+
+    record NoteResponse( UUID id, String title, String content, NoteType type, List<ChecklistItemResponse> items ) {
+
+        static NoteResponse from( Note note ) {
+            return new NoteResponse( note.id(), note.title(), note.content(), note.type(), note.items().stream().map( ChecklistItemResponse::from ).toList() );
+        }
+
+    }
+
+    record ChecklistItemResponse( UUID id, String text, boolean checked ) {
+
+        static ChecklistItemResponse from( ChecklistItem item ) {
+            return new ChecklistItemResponse( item.id(), item.text(), item.checked() );
+        }
+
+    }
 
 }

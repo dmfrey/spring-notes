@@ -4,13 +4,17 @@ import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaConstructor;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 // Encodes the hexagonal architecture conventions documented in CLAUDE.md ("Architecture" /
 // "Conventions" sections) as executable rules, so a violation is caught in this build rather
@@ -55,6 +59,32 @@ class ArchitectureTest {
                     .should().onlyDependOnClassesThat().resideInAnyPackage(
                             "java..", "..application.domain.model..", "com.fasterxml.jackson.annotation.." )
                     .because( "the rules about notes must be readable and testable without Spring, a database or a mock" );
+
+    @ArchTest
+    static final ArchRule only_events_know_about_json =
+            noClasses().that().resideInAPackage( "..application.domain.model.." )
+                    .and().resideOutsideOfPackage( "..application.domain.model.event.." )
+                    .should().dependOnClassesThat().resideInAPackage( "com.fasterxml.jackson.." )
+                    .because( "how a note looks to API callers is decided by the endpoint's response records" );
+
+    // Looks inside generics, so ResponseEntity<Note> and List<Note> count too, but it can't see what is
+    // behind Object or ResponseEntity<?>. A port's type counts because it can hold a domain type. Enums
+    // are only names, and an event's JSON is already a fixed format because it is stored and published.
+    private static final DescribedPredicate<JavaMethod> RETURN_A_DOMAIN_TYPE =
+            DescribedPredicate.describe(
+                    "return a type from the domain model or a port",
+                    method -> method.getReturnType().getAllInvolvedRawTypes().stream()
+                            .anyMatch( resideInAnyPackage( "..application.domain.model..", "..application.port.." )
+                                    .and( resideOutsideOfPackage( "..application.domain.model.event.." ) )
+                                    .and( type -> !type.isEnum() ) )
+            );
+
+    // On every method, so that it covers what a response record contains as well as what an endpoint returns.
+    @ArchTest
+    static final ArchRule input_adapters_must_not_return_domain_types =
+            noMethods().that( RETURN_A_DOMAIN_TYPE )
+                    .should().beDeclaredInClassesThat().resideInAPackage( "..adapter.in.." )
+                    .because( "adding a method to a domain type must never change the API's JSON - map it to a response record" );
 
     // Any access to a constructor, so that a reference (NoteUpdated::new) counts as well as a call.
     private static final DescribedPredicate<JavaAccess<?>> CONSTRUCT_AN_EVENT =

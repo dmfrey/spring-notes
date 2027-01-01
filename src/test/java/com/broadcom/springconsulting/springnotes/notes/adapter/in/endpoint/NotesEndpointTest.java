@@ -2,12 +2,16 @@ package com.broadcom.springconsulting.springnotes.notes.adapter.in.endpoint;
 
 import com.broadcom.springconsulting.springnotes.configuration.SecurityConfiguration;
 import com.broadcom.springconsulting.springnotes.configuration.WebConfiguration;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistAction;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ChecklistItem;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.ConcurrentNoteChangeException;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.Note;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteSlice;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.NoteType;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.ChecklistUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteCreated;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteDeleted;
+import com.broadcom.springconsulting.springnotes.notes.application.domain.model.event.NoteUpdated;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.AddChecklistItemUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.CreateNoteUseCase;
 import com.broadcom.springconsulting.springnotes.notes.application.port.in.DeleteNoteUseCase;
@@ -255,6 +259,35 @@ class NotesEndpointTest {
 
     }
 
+    // Also the JSON that is stored and published, so changing it would strand the events already stored.
+    @Test
+    void aNotesHistory_isExactlyThisJson() throws Exception {
+
+        var id = UuidCreator.getTimeOrderedEpoch();
+        var itemId = UuidCreator.getTimeOrderedEpoch();
+        var now = Instant.parse( "2026-01-01T00:00:00Z" );
+        when( loadNoteHistoryUseCase.execute( any() ) ).thenReturn( List.of(
+                new NoteCreated( id, TEST_SUBJECT, "Groceries", null, NoteType.LIST, List.of( new ChecklistItem( itemId, "Milk", false ) ), now ),
+                new NoteUpdated( id, "Weekly shop", "For Saturday", now ),
+                new ChecklistUpdated( id, ChecklistAction.ITEM_TOGGLED, itemId, null, true, null, now ),
+                new NoteDeleted( id, now ) ) );
+
+        mockMvc.perform( get( "/notes/{id}/events", id )
+                        .header( "API-Version", "1" )
+                        .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
+                .andExpect( content().json( """
+                        [
+                          {"type":"NoteCreated","noteId":"NOTE_ID","owner":"test-user-sub","title":"Groceries","content":null,"noteType":"LIST",
+                           "items":[{"id":"ITEM_ID","text":"Milk","checked":false}],"occurredAt":"2026-01-01T00:00:00Z"},
+                          {"type":"NoteUpdated","noteId":"NOTE_ID","title":"Weekly shop","content":"For Saturday","occurredAt":"2026-01-01T00:00:00Z"},
+                          {"type":"ChecklistUpdated","noteId":"NOTE_ID","action":"ITEM_TOGGLED","itemId":"ITEM_ID","text":null,"checked":true,
+                           "orderedItemIds":null,"occurredAt":"2026-01-01T00:00:00Z"},
+                          {"type":"NoteDeleted","noteId":"NOTE_ID","occurredAt":"2026-01-01T00:00:00Z"}
+                        ]
+                        """.replace( "NOTE_ID", id.toString() ).replace( "ITEM_ID", itemId.toString() ), JsonCompareMode.STRICT ) );
+
+    }
+
     @Test
     void loadNoteHistory_withNoEvents_returnsEmptyArray() throws Exception {
 
@@ -453,7 +486,8 @@ class NotesEndpointTest {
         mockMvc.perform( delete( "/notes/{id}/items/{itemId}", noteId, itemId )
                         .header( "API-Version", "1" )
                         .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isOk() );
+                .andExpect( status().isOk() )
+                .andExpect( jsonPath( "$.id" ).value( noteId.toString() ) );
 
         verify( removeChecklistItemUseCase ).execute( new RemoveChecklistItemUseCase.RemoveChecklistItemCommand( noteId, TEST_SUBJECT, itemId ) );
 
@@ -474,13 +508,13 @@ class NotesEndpointTest {
                                 {"checked":true}
                                 """ )
                         .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isOk() );
+                .andExpect( status().isOk() )
+                .andExpect( jsonPath( "$.id" ).value( noteId.toString() ) );
 
         verify( toggleChecklistItemUseCase ).execute( new ToggleChecklistItemUseCase.ToggleChecklistItemCommand( noteId, TEST_SUBJECT, itemId, true ) );
 
     }
 
-    // Note is serialized as is, so a getter-like method added to it would show up here as a new field.
     @Test
     void aNote_isExactlyThisJson() throws Exception {
 
@@ -499,6 +533,34 @@ class NotesEndpointTest {
                 .andExpect( content().json( """
                         {"id":"%s","title":"Groceries","content":null,"type":"LIST","items":[{"id":"%s","text":"Milk","checked":false}]}
                         """.formatted( noteId, itemId ), JsonCompareMode.STRICT ) );
+
+    }
+
+    @Test
+    void aPageOfNotes_isExactlyThisJson() throws Exception {
+
+        UUID noteId = UuidCreator.getTimeOrderedEpoch();
+        UUID itemId = UuidCreator.getTimeOrderedEpoch();
+        UUID nextCursor = UuidCreator.getTimeOrderedEpoch();
+        var notes = List.of( new Note( noteId, "Groceries", null, NoteType.LIST, List.of( new ChecklistItem( itemId, "Milk", true ) ) ) );
+        when( loadNotesUseCase.execute( any() ) )
+                .thenReturn( new NoteSlice( notes, nextCursor ) )
+                .thenReturn( new NoteSlice( notes, null ) );
+
+        var note = """
+                {"id":"%s","title":"Groceries","content":null,"type":"LIST","items":[{"id":"%s","text":"Milk","checked":true}]}
+                """.formatted( noteId, itemId );
+        var request = get( "/notes" )
+                .header( "API-Version", "1" )
+                .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) );
+
+        mockMvc.perform( request ).andExpect( content().json( """
+                {"notes":[%s],"nextCursor":"%s"}
+                """.formatted( note, nextCursor ), JsonCompareMode.STRICT ) );
+        // The last page leaves nextCursor out, while an empty content is still there as null.
+        mockMvc.perform( request ).andExpect( content().json( """
+                {"notes":[%s]}
+                """.formatted( note ), JsonCompareMode.STRICT ) );
 
     }
 
@@ -535,7 +597,8 @@ class NotesEndpointTest {
                                 {"orderedItemIds":["%s","%s"]}
                                 """.formatted( item2, item1 ) )
                         .with( jwt().jwt( b -> b.subject( TEST_SUBJECT ) ) ) )
-                .andExpect( status().isOk() );
+                .andExpect( status().isOk() )
+                .andExpect( jsonPath( "$.id" ).value( noteId.toString() ) );
 
         verify( reorderChecklistItemsUseCase ).execute( new ReorderChecklistItemsUseCase.ReorderChecklistItemsCommand( noteId, TEST_SUBJECT, List.of( item2, item1 ) ) );
 

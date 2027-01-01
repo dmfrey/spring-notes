@@ -24,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -172,7 +173,8 @@ class NotesPersistenceAdapter implements LoadNotesPort, SaveNotePort, DeleteNote
 
                     while ( rs.next() ) {
                         List<ChecklistItem> items = objectMapper.readValue( rs.getString( "items" ), new TypeReference<List<ChecklistItem>>() {} );
-                        result.put( rs.getObject( "id", UUID.class ), items );
+                        // Such an old reorder also left a null in this column (see Note.apply).
+                        result.put( rs.getObject( "id", UUID.class ), items.stream().filter( Objects::nonNull ).toList() );
                     }
 
                     return result;
