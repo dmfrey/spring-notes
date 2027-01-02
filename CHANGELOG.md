@@ -1,5 +1,46 @@
 # Changelog
 
+## [4.3.0](https://github.com/dmfrey/spring-notes/compare/v4.2.0...v4.3.0) (2027-01-02)
+
+
+### Features
+
+* **github-action:** update action github/codeql-action ( v4.38.0 ➔ v4.39.7 ) ([df57648](https://github.com/dmfrey/spring-notes/commit/df5764891a476fe0823077ac1fde50411bb9e1e7))
+* **github-action:** update action github/codeql-action ( v4.38.0 ➔ v4.39.7 ) ([8b71ce9](https://github.com/dmfrey/spring-notes/commit/8b71ce9b1061e0be765498220a245490ce13046f))
+* **gradle:** update gradle ( 9.7.1 ➔ 9.9.4 ) ([e124398](https://github.com/dmfrey/spring-notes/commit/e124398fe50d80d93d8fab31456e57ab45a520bd))
+* **gradle:** update gradle ( 9.7.1 ➔ 9.9.4 ) ([833059e](https://github.com/dmfrey/spring-notes/commit/833059edff92fb9afab34a003df7adece8766fe9))
+* **npm:** update dependency jsdom ( 30.0.1 ➔ 30.1.3 ) ([79036ad](https://github.com/dmfrey/spring-notes/commit/79036ad676d1c45def91f9b30e185b0ae5961a35))
+* **npm:** update dependency jsdom ( 30.0.1 ➔ 30.1.3 ) ([c740398](https://github.com/dmfrey/spring-notes/commit/c7403986d9426b8899a1b7ae22c1526645abf905))
+* **npm:** update dependency testcontainers ( 12.1.0 ➔ 12.2.4 ) ([29d5bae](https://github.com/dmfrey/spring-notes/commit/29d5bae119bc20bfbbe006d89c1e96b4bf9550a4))
+* **npm:** update dependency testcontainers ( 12.1.0 ➔ 12.2.4 ) ([d728281](https://github.com/dmfrey/spring-notes/commit/d728281a6b2485ffdc35855698a3680ab7ae7772))
+* **npm:** update react monorepo ( 19.2.8 ➔ 19.3.1 ) ([4acd295](https://github.com/dmfrey/spring-notes/commit/4acd295121bdd39bc141920d9bacbcc8557ebb6c))
+* **npm:** update react monorepo ( 19.2.8 ➔ 19.3.1 ) ([b1072d9](https://github.com/dmfrey/spring-notes/commit/b1072d9777379cbcd284fa2b73f710591781de9b))
+* **npm:** update vite-vitest group ([b11768d](https://github.com/dmfrey/spring-notes/commit/b11768d5ddd402d9253bbb2bdf848a49b854f979))
+* **npm:** update vite-vitest group ([4b678e6](https://github.com/dmfrey/spring-notes/commit/4b678e67616fc1b72a37771967ad970acc49049d))
+
+
+### Bug Fixes
+
+* **chat:** re-read the note on every event instead of indexing the event's text ([59d2c72](https://github.com/dmfrey/spring-notes/commit/59d2c728d554206484ce9303304e1ca4e949fada))
+* **chat:** re-read the note on every event instead of indexing the event's text ([9f478ca](https://github.com/dmfrey/spring-notes/commit/9f478ca7538f6c90884829c7d442f97282ff81a2))
+* **deps:** move commons-lang3 to 3.22.0 for CVE-2026-159126 ([93f6f6e](https://github.com/dmfrey/spring-notes/commit/93f6f6e378a344243bac55b7ec463a57a1b33703))
+* **github-action:** update action daun/playwright-report-summary ( v4.1.0 ➔ v4.1.1 ) ([27c971f](https://github.com/dmfrey/spring-notes/commit/27c971ffe93a6e576cb328a55c8c2e0e936984eb))
+* **github-action:** update action daun/playwright-report-summary ( v4.1.0 ➔ v4.1.1 ) ([3ea9752](https://github.com/dmfrey/spring-notes/commit/3ea9752474b8a2419ccb0c3e780bb1046e5c5e28))
+* **github-action:** update action daun/playwright-report-summary ( v4.1.0 ➔ v4.1.1 ) ([a8c2b3b](https://github.com/dmfrey/spring-notes/commit/a8c2b3b8aebf4cdbcd5c512843fce9c7fc5a465a))
+* **gradle:** update dependency com.tngtech.archunit:archunit-junit5 ( 1.5.0 ➔ 1.5.1 ) ([fefbdfc](https://github.com/dmfrey/spring-notes/commit/fefbdfc094cf232565ec1f3578e0ee59f2cdeee8))
+* **gradle:** update dependency com.tngtech.archunit:archunit-junit5 ( 1.5.0 ➔ 1.5.1 ) ([89a5121](https://github.com/dmfrey/spring-notes/commit/89a51215560bd5b4c0d1073ec615470add53c3cc))
+* **gradle:** update plugin com.gradle.develocity ( 4.6.1 ➔ 4.6.2 ) ([5135abd](https://github.com/dmfrey/spring-notes/commit/5135abd6eafb804b86ac4ffc7366270ffb3d762d))
+* **gradle:** update plugin com.gradle.develocity ( 4.6.1 ➔ 4.6.2 ) ([0a0fdec](https://github.com/dmfrey/spring-notes/commit/0a0fdec5ed497afcc9e32533f50b0d7291fb6510))
+* **gradle:** update plugin org.graalvm.buildtools.native ( 1.1.12 ➔ 1.1.21 ) ([2b9286d](https://github.com/dmfrey/spring-notes/commit/2b9286db858a2f2db5816336a4900bae11337c5f))
+* **gradle:** update plugin org.graalvm.buildtools.native ( 1.1.12 ➔ 1.1.21 ) ([8f83706](https://github.com/dmfrey/spring-notes/commit/8f83706a72f76eba119e22520a48ebbe8a399aa2))
+* **notes:** leave out checklist items that no longer exist ([8aff4f8](https://github.com/dmfrey/spring-notes/commit/8aff4f8e4ddea246e8debeddddbcbeaaa82f9ca6))
+* **notes:** let Note decide its own changes and keep the notes list current ([b4d6fe8](https://github.com/dmfrey/spring-notes/commit/b4d6fe8f41be8d4f37be9d20e38c39998a2eddd1))
+* **notes:** let Note decide its own changes and keep the notes list current ([febbfcc](https://github.com/dmfrey/spring-notes/commit/febbfcc782c627a304953449ebcc3a8ebb8a2abd))
+* **notes:** refuse notes that make no sense and let checklists be edited ([7319f05](https://github.com/dmfrey/spring-notes/commit/7319f0513addfa0c5ea6507b50fb05c07a23ce6d))
+* **notes:** refuse notes that make no sense and let checklists be edited ([348c56e](https://github.com/dmfrey/spring-notes/commit/348c56e595d3789ec30064f1602bbe7f7470fbe0))
+* **notes:** reject writes based on an outdated note and retry them properly ([8f6b731](https://github.com/dmfrey/spring-notes/commit/8f6b731336b98aa4e7e1f603936f1e33f7ed76d4))
+* **notes:** reject writes based on an outdated note and retry them properly ([84568f8](https://github.com/dmfrey/spring-notes/commit/84568f8b8b3d9ebe7ddac317fb5b11513119854f))
+
 ## [4.2.0](https://github.com/dmfrey/spring-notes/compare/v4.1.0...v4.2.0) (2026-12-21)
 
 
